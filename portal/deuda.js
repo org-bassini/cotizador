@@ -151,7 +151,7 @@ function deuDetalle(a, tramo) {
     <div class="mt"><p class="note" style="margin:0 0 4px"><b>Observación</b> <span id="ddNotaInfo"></span></p>
       <textarea class="i" id="ddNota" rows="3" style="display:block;width:100%;box-sizing:border-box;resize:vertical" placeholder="Ej.: 25/11 le mandé WhatsApp, dice que paga el viernes"></textarea>
       <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><button class="btn ghost" id="ddNotaOk">Guardar observación</button><span class="note" id="ddNotaMsg">${esc(DEU.notasErr)}</span></div></div>
-    <div class="modal-pie"><span></span><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cerrar</button><button class="btn pri" id="ddMsg">💬 Mensaje de WhatsApp</button></span></div>`, 980);
+    <div class="modal-pie"><span></span><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cerrar</button><button class="btn ghost" id="ddTar">➕ Tarea</button><button class="btn pri" id="ddMsg">💬 Mensaje de WhatsApp</button></span></div>`, 980);
   const cols = [
     {t: "Póliza", v: r => r.compania + " " + d(r).p, h: r => `${esc(r.compania)} · <b>${esc(d(r).p)}</b>${kA(d(r).t) !== a.k ? `<br><small class="note">a nombre de ${esc(d(r).t)}</small>` : ""}`},
     {t: "Rama", v: r => d(r).r, h: r => `${esc(d(r).r)}${bienAuto(r) ? `<br><small class="note">${esc(bienAuto(r))}</small>` : ""}`},
@@ -165,6 +165,7 @@ function deuDetalle(a, tramo) {
   const pie = `<tr class="tot"><td colspan="3"><b>Total general</b></td><td class="num">${$m(tot("v1"))}</td><td class="num">${$m(tot("v2"))}</td><td class="num">${tot("v3") ? `<span style="color:#B42318">${ES.pesos(tot("v3"))}</span>` : "—"}</td><td class="num"><b>${$m(tot("vt"))}</b></td>${av ? `<td class="num"><b>${$m(tot("av"))}</b></td>` : ""}</tr>`;
   tablaOrden(M.q("#ddTab"), "deuda-det", cols, P, {porPag: 200, def: av ? cols.length - 1 : 6, dirDef: -1, pie});
   M.q("#ddMsg").onclick = () => { M.cerrar(); deuMensaje(a, tramo); };
+  M.q("#ddTar").onclick = () => nuevaTarea({asegurado: a.t, poliza: a.pols.length === 1 ? a.pols[0].datos.p : ""});
   deuCobroCaja(M, a, tramo);
   /* responsable de pago de cada titular */
   const tits = [...a.tit];

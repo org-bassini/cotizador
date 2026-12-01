@@ -264,6 +264,17 @@ textarea.i{resize:vertical;font:inherit}
 .res-chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}.res-chips>b{margin-right:6px;font-size:15px}.rchip{border:1px solid var(--linea);background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer;color:var(--tinta)}.rchip.on{background:var(--bordo);color:#fff;border-color:var(--bordo)}
 .ifiltros{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px}.ifiltros label{font-size:12.5px;color:var(--gris);display:flex;flex-direction:column;gap:4px}
 .btn.chico{padding:5px 10px;font-size:12.5px}.btn.peligro{color:#B42318}.lnk{border:0;background:none;color:var(--gris);cursor:pointer;font-size:16px;padding:0 4px}
+.nbadge{margin-left:auto;background:#fff;color:var(--bordo);border-radius:999px;font-size:11px;min-width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px;font-weight:700}
+.tnueva{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;padding:12px 14px;margin-bottom:14px}.tnueva .tmas{font-size:22px;color:var(--bordo);align-self:center}.tnueva #tTit{flex:1;min-width:240px}
+.tsel{display:flex;flex-direction:column;font-size:12px;color:var(--gris);gap:3px}.tsel .i{min-width:150px}
+.tgrupo{font-size:13px;font-weight:700;color:var(--tinta);margin:16px 2px 6px;text-transform:uppercase;letter-spacing:.04em}.tgrupo span{color:var(--gris);font-weight:500;margin-left:4px}.tgrupo.venc{color:#B42318}
+.tbtn{background:none;border:0;cursor:pointer;padding:0}
+.card.tl{padding:0;overflow:hidden}
+.tfila{display:flex;gap:12px;align-items:center;padding:11px 14px;border-top:1px solid var(--linea);cursor:pointer;transition:opacity .3s}.tfila:first-child{border-top:0}.tfila:hover{background:var(--rosa2)}
+.tchk{flex:none;width:22px;height:22px;border-radius:50%;border:2px solid var(--bordo);background:#fff;color:#fff;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+.tchk:hover{background:var(--rosa)}.tfila.hecha .tchk{background:var(--bordo)}.tfila.hecha .ttit{text-decoration:line-through;color:var(--gris)}
+.ttxt{flex:1;min-width:0}.ttit{font-weight:600;color:var(--tinta)}.tmeta{display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px;color:var(--gris);margin-top:2px}.tmeta .tv{color:#B42318;font-weight:600}
+.testr{flex:none;border:0;background:none;font-size:20px;color:var(--gris);cursor:pointer;padding:2px 4px;line-height:1}.testr.on{color:#E0A800}
 .modal-fondo{position:fixed;inset:0;background:rgba(20,10,14,.45);z-index:200;display:flex;align-items:flex-start;justify-content:center;padding:4vh 14px;overflow:auto}
 .modal{position:relative;background:#fff;border-radius:16px;width:100%;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.25)}body.con-modal{overflow:hidden}.modal-x{position:absolute;top:12px;right:12px;width:34px;height:34px;border:0;border-radius:50%;background:transparent;color:var(--gris);font-size:18px;line-height:1;cursor:pointer;z-index:2}.modal-x:hover{background:#F3ECEE;color:var(--tinta)}.modal>.modal-x+h3,.modal>.modal-x+h2,.modal>.modal-x+div:first-of-type{padding-right:40px}
 .ficha{display:flex;flex-direction:column;gap:10px;margin-top:14px}.ficha label{font-size:12.5px;color:var(--gris);display:flex;flex-direction:column;gap:4px}.ficha h4{margin:12px 0 0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--gris);border-top:1px solid var(--linea);padding-top:14px}
@@ -375,7 +386,8 @@ nav a.sub svg{width:17px;height:17px;opacity:.8}
 <script src="estadisticas.js?v=20261126c"></script>
 <script src="interesados.js?v=20261126a"></script>
 <script src="siniestros.js?v=20261110k"></script>
-<script src="deuda.js?v=20261126m"></script>
+<script src="tareas.js?v=20261201a"></script>
+<script src="deuda.js?v=20261201a"></script>
 <script>
 /* =========================================================
    Portal PAS · Organización Bassini — estructura (etapa 1)
@@ -404,6 +416,7 @@ const PSTORE = "cotizador-pas-productor"; // perfil que usa el cotizador de Auto
 
 const ICONS = {
   inicio:'<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>',
+  tareas:'<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8 12.5l2.7 2.7L16.5 9"/>',
   cot:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/>',
   stats:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   deuda:'<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>',
@@ -475,7 +488,7 @@ function entrarDemo(rol){
 function arrancarApp(){
   mostrar("app");
   $("#demoBanner").classList.toggle("hidden", !DEMO);
-  pintarUsuario(); armarMenu(); pintarMarca(); sincronizarCotizador();
+  pintarUsuario(); armarMenu(); pintarMarca(); sincronizarCotizador(); tareasInicio();
   if(!esAdmin() && !PERFIL.nombre){ BIENVENIDA = true; if(location.hash==="#perfil") router(); else location.hash = "#perfil"; return; }
   if(!location.hash || location.hash.length<2) location.hash = "#inicio"; else router();
 }
@@ -574,6 +587,7 @@ function pintarMarca(){
 function armarMenu(){
   const sub=Object.entries(COTIZADORES).map(([k,c])=>`<a href="#cotizador/${k}" data-r="cotizador/${k}" class="sub">${svg(c.ic,17)}${c.titulo}</a>`).join("");
   let h=`<a href="#inicio" data-r="inicio">${svg("inicio",19)}<span>Inicio</span></a>
+    <a href="#tareas" data-r="tareas">${svg("tareas",19)}<span>Tareas</span></a>
     <div class="grupo${menuAbierto("cot")?" open":""}" data-g="cot"><button type="button" class="gbtn">${svg("cot",19)}<span>Cotizadores</span>${svg("chev",16)}</button>
       <div class="gsub"><a href="#cotizadores" data-r="cotizadores" class="sub">${svg("cot",17)}Todos</a>${sub}<a href="#interesados" data-r="interesados" class="sub">${svg("users",17)}Interesados</a></div></div>
     <a href="#estadisticas" data-r="estadisticas">${svg("stats",19)}<span>Estadísticas</span></a>
@@ -599,7 +613,7 @@ function agregarBorrar(root){ (root.querySelectorAll ? root : document).querySel
   x.addEventListener("click",e=>{e.preventDefault();e.stopPropagation(); i.value=""; i.dispatchEvent(new Event("input",{bubbles:true})); i.dispatchEvent(new Event("change",{bubbles:true})); i.focus();});
   i.after(x); }); }
 new MutationObserver(ms=>{ for(const m of ms) for(const n of m.addedNodes) if(n.nodeType===1 && (n.classList.contains("buscador") || n.querySelector && n.querySelector(".buscador"))) agregarBorrar(n.classList.contains("buscador") ? n.parentNode : n); }).observe(document.body,{childList:true,subtree:true});
-const VISTAS = {inicio:vInicio, cotizadores:vCotizadores, interesados:vInteresados, cotizador:vCotizador, estadisticas:vEstadisticas, deuda:vDeuda, siniestros:vSiniestrosCasos, perfil:vPerfil, subir:vSubir, unificar:vUnificar, productores:vProductores};
+const VISTAS = {inicio:vInicio, tareas:vTareas, cotizadores:vCotizadores, interesados:vInteresados, cotizador:vCotizador, estadisticas:vEstadisticas, deuda:vDeuda, siniestros:vSiniestrosCasos, perfil:vPerfil, subir:vSubir, unificar:vUnificar, productores:vProductores};
 function router(){
   if($("#app").classList.contains("hidden")) return;
   const [r, arg] = location.hash.slice(1).split("/");
@@ -623,7 +637,8 @@ function vInicio(v){
   <div class="hero"><div><h2>¡Hola${nombre?", "+esc(nombre):""}!</h2>
     <p>Bienvenido al portal de la Organización. Cotizá, seguí tu cartera, la deuda y los siniestros desde un solo lugar.</p></div>
     <img src="img/iso-blanco.png" alt=""></div>
-  <div class="grid g5">
+  <div class="grid g3">
+    ${tile("tareas","tareas","Tareas","Tus pendientes con los asegurados.")}
     ${tile("cotizadores","cot","Cotizadores","Auto, Moto, Flota, Hogar, Comercio, AP y Transporte.")}
     ${tile("estadisticas","stats","Estadísticas","Tu cartera vigente y tu cobranza.")}
     ${tile("deuda","deuda","Deuda","Cuotas vencidas y por vencer de tus asegurados.")}
