@@ -16,6 +16,7 @@ create table if not exists public.tareas (
   actualizado timestamptz not null default now()
 );
 alter table public.tareas add column if not exists actualizado timestamptz not null default now();
+alter table public.tareas add column if not exists adjuntos jsonb not null default '[]'::jsonb;  -- archivos: [{name, path}] en el bucket adjuntos
 create index if not exists tareas_usuario_idx on public.tareas(usuario);
 alter table public.tareas enable row level security;
 drop policy if exists tareas_ver on public.tareas;

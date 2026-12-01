@@ -16,17 +16,26 @@ const DT = {
     const out = []; for (let i = 0; ; i += 1000) { const {data, error} = await sb.from("tareas").select("*").order("creado", {ascending: false}).range(i, i + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; } },
   async guardar(t) {
     const f = {titulo: t.titulo, nota: t.nota || "", vence: t.vence || null, importante: !!t.importante, hecha: !!t.hecha, hecha_en: t.hecha ? (t.hecha_en || new Date().toISOString()) : null,
-      asegurado: t.asegurado || "", poliza: t.poliza || "", usuario: t.usuario || PERFIL.id, actualizado: new Date().toISOString()};
+      asegurado: t.asegurado || "", poliza: t.poliza || "", usuario: t.usuario || PERFIL.id, adjuntos: t.adjuntos || [], actualizado: new Date().toISOString()};
     if (DEMO) { if (t.id) { Object.assign(MEMT.find(x => x.id === t.id), f); return Object.assign({}, t, f); }
       const n = Object.assign({id: "t" + Date.now(), creado_por: PERFIL.id, creado: new Date().toISOString()}, f); MEMT.unshift(n); return Object.assign({}, n); }
     const q = t.id ? sb.from("tareas").update(f).eq("id", t.id) : sb.from("tareas").insert(Object.assign({creado_por: PERFIL.id}, f));
     const {data, error} = await q.select().single(); if (error) throw error; return data; },
-  async borrar(id) { if (DEMO) { const i = MEMT.findIndex(x => x.id === id); if (i >= 0) MEMT.splice(i, 1); return; }
+  /* archivos: van a la carpeta del dueño de la tarea, así lo ven él y la oficina */
+  async subir(file, usuario) {
+    const path = `${DEMO ? "demo" : (usuario || PERFIL.id)}/tareas/${Date.now()}-${file.name.replace(/[^\w.\-]+/g, "_")}`;
+    if (DEMO) { MEMI.archivos[path] = URL.createObjectURL(file); return path; }
+    const {error} = await sb.storage.from("adjuntos").upload(path, file, {upsert: false, contentType: file.type || "application/octet-stream"}); if (error) throw error; return path; },
+  async borrar(id) { const t = TAR.lista.find(x => x.id === id); for (const a of (t && t.adjuntos) || []) await DI.quitarArchivo(a.path).catch(() => {});
+    if (DEMO) { const i = MEMT.findIndex(x => x.id === id); if (i >= 0) MEMT.splice(i, 1); return; }
     const {error} = await sb.from("tareas").delete().eq("id", id); if (error) throw error; },
   async perfiles() { if (!esAdmin()) return [];
     if (DEMO) return [DEMO_PERFILES.admin, DEMO_PERFILES.pas].map(p => ({id: p.id, nombre: p.nombre, email: p.email}));
     const {data} = await sb.from("perfiles").select("id,nombre,email").order("nombre"); return data || []; }
 };
+const hace = iso => { if (!iso) return ""; const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (m < 1) return "recién"; if (m < 60) return `hace ${m} minuto${m > 1 ? "s" : ""}`; const h = Math.round(m / 60); if (h < 24) return `hace ${h} hora${h > 1 ? "s" : ""}`;
+  const d = Math.round(h / 24); return d < 30 ? `hace ${d} día${d > 1 ? "s" : ""}` : "el " + new Date(iso).toLocaleDateString("es-AR"); };
 const errTar = e => /tareas|does not exist|schema cache/i.test(e.message || "") ? "Falta correr en Supabase el archivo supabase/tareas.sql." : (e.message || String(e));
 
 /* fechas */
@@ -34,6 +43,33 @@ const tHoy = () => hoyISO();
 const tSuma = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const tDia = iso => { if (!iso) return ""; if (iso === tHoy()) return "Hoy"; if (iso === tSuma(1)) return "Mañana"; if (iso === tSuma(-1)) return "Ayer";
   const d = new Date(iso + "T12:00"); return d.toLocaleDateString("es-AR", {weekday: "short", day: "numeric", month: "short"}).replace(".", ""); };
+/* selector de fecha estilo To Do: Hoy / Mañana / Semana próxima / Elegir una fecha */
+const tDiaCorto = iso => new Date(iso + "T12:00").toLocaleDateString("es-AR", {weekday: "short"}).replace(".", "");
+const tLunes = () => { const d = new Date(), w = d.getDay(); return tSuma(((8 - w) % 7) || 7); };
+function selFecha(el, valor, alCambiar) {
+  let v = valor || "";
+  const pinta = () => { el.innerHTML = `<button type="button" class="tfbtn${v ? " on" : ""}${v && v < tHoy() ? " venc" : ""}">📅 <span>${v ? "Vence " + esc(tDia(v)) : "Agregar fecha"}</span></button>${v ? '<button type="button" class="tfx" title="Quitar fecha">✕</button>' : ""}<input type="date" class="tfnat" tabindex="-1" aria-hidden="true">`; };
+  const pone = x => { v = x || ""; pinta(); if (alCambiar) alCambiar(v); };
+  const cierra = () => { const m = document.querySelector(".tfmenu"); if (m) m.remove(); document.removeEventListener("mousedown", fuera, true); };
+  const fuera = e => { if (!e.target.closest(".tfmenu") && !e.target.closest(".tfbtn")) cierra(); };
+  el.classList.add("tfecha"); pinta();
+  el.onclick = e => {
+    if (e.target.closest(".tfx")) { e.stopPropagation(); return pone(""); }
+    if (!e.target.closest(".tfbtn")) return;
+    if (document.querySelector(".tfmenu")) return cierra();
+    const op = [["Hoy", tHoy(), "□"], ["Mañana", tSuma(1), "→"], ["Semana próxima", tLunes(), "»"]];
+    const m = document.createElement("div"); m.className = "tfmenu";
+    m.innerHTML = op.map(([t, f, ic]) => `<button type="button" data-f="${f}"><i>${ic}</i><span>${t}</span><small>${esc(tDiaCorto(f))}</small></button>`).join("") + `<hr><button type="button" data-f="elegir"><i>▦</i><span>Elegir una fecha</span></button>`;
+    document.body.appendChild(m);
+    const r = el.getBoundingClientRect(); m.style.top = (r.bottom + window.scrollY + 6) + "px"; m.style.left = Math.min(r.left + window.scrollX, window.innerWidth - 270) + "px";
+    m.onclick = ev => { const b = ev.target.closest("[data-f]"); if (!b) return; cierra();
+      if (b.dataset.f !== "elegir") return pone(b.dataset.f);
+      const n = el.querySelector(".tfnat"); n.value = v; n.onchange = () => pone(n.value);
+      try { n.showPicker(); } catch (er) { n.style.cssText = "position:static;opacity:1;width:auto;height:auto"; n.focus(); } };
+    setTimeout(() => document.addEventListener("mousedown", fuera, true), 0);
+  };
+  return {get: () => v, set: pone};
+}
 const tVencida = t => !t.hecha && t.vence && t.vence < tHoy();
 const nomPerf = id => { const p = TAR.perf.find(x => x.id === id); return p ? (p.nombre || p.email) : ""; };
 
@@ -74,7 +110,7 @@ function pintarTareas() {
       <label class="tsel">Ordenar por<select class="i" id="tOrd">${[["vence", "Fecha de vencimiento"], ["alfa", "Alfabético (A-Z)"], ["mod", "Última modificación"]].map(([k, t]) => `<option value="${k}"${TAR.orden === k ? " selected" : ""}>${t}</option>`).join("")}</select></label></div>
     <form class="card tnueva" id="tForm" autocomplete="off">
       <span class="tmas">＋</span><input class="i" id="tTit" placeholder="Agregar una tarea · Ej: adherir al débito la póliza 5497938" maxlength="200">
-      <label class="tsel">Vence<input class="i" type="date" id="tVen"></label>${otroQuien}
+      <span id="tVen"></span>${otroQuien}
       <button type="button" class="testr" id="tImp" title="Importante" aria-pressed="false">☆</button>
       <button class="btn pri" type="submit">Agregar</button>
     </form>
@@ -86,9 +122,10 @@ function pintarTareas() {
   $("#tOrd").onchange = e => { TAR.orden = e.target.value; try { localStorage.setItem("portal-tareas-orden", TAR.orden); } catch (er) {} pintarTareas(); };
   if ($("#tDe")) $("#tDe").onchange = e => { TAR.de = e.target.value; pintarTareas(); };
   c.querySelectorAll("[data-tf]").forEach(b => b.onclick = () => { TAR.filtro = b.dataset.tf; pintarTareas(); });
+  const fNueva = selFecha($("#tVen"), "");
   let imp = false; $("#tImp").onclick = () => { imp = !imp; $("#tImp").textContent = imp ? "★" : "☆"; $("#tImp").classList.toggle("on", imp); };
   $("#tForm").onsubmit = async e => { e.preventDefault(); const tit = $("#tTit").value.trim(); if (!tit) return $("#tTit").focus();
-    try { const n = await DT.guardar({titulo: tit, vence: $("#tVen").value, importante: imp, usuario: $("#tPara") ? $("#tPara").value : PERFIL.id});
+    try { const n = await DT.guardar({titulo: tit, vence: fNueva.get(), importante: imp, usuario: $("#tPara") ? $("#tPara").value : PERFIL.id});
       TAR.lista.unshift(n); pintarTareas(); $("#tTit").focus(); } catch (er) { alert(errTar(er)); } };
   if ($("#tVerH")) $("#tVerH").onclick = () => { TAR.verHechas = !TAR.verHechas; pintarTareas(); };
   c.onclick = async e => {
@@ -105,6 +142,7 @@ function filaTarea(t) {
   if (t.vence) meta.push(`<span class="${tVencida(t) ? "tv" : ""}">📅 ${esc(tDia(t.vence))}</span>`);
   if (t.asegurado || t.poliza) meta.push(`<span>👤 ${esc([t.asegurado, t.poliza && "Póliza " + t.poliza].filter(Boolean).join(" · "))}</span>`);
   if (t.nota) meta.push(`<span title="${esc(t.nota)}">📝 Nota</span>`);
+  if ((t.adjuntos || []).length) meta.push(`<span>📎 ${t.adjuntos.length}</span>`);
   if (esAdmin() && TAR.de !== "yo" && t.usuario !== PERFIL.id) meta.push(`<span>👥 ${esc(nomPerf(t.usuario) || "Productor")}</span>`);
   if (t.creado_por && t.creado_por !== t.usuario) meta.push(`<span>Asignada por ${esc(t.creado_por === PERFIL.id ? "vos" : (nomPerf(t.creado_por) || "la oficina"))}</span>`);
   return `<div class="tfila${t.hecha ? " hecha" : ""}" data-tid="${esc(String(t.id))}"><button type="button" class="tchk" title="${t.hecha ? "Marcar como pendiente" : "Marcar como hecha"}">${t.hecha ? "✓" : ""}</button>
@@ -117,19 +155,32 @@ function fichaTarea(t) {
   const nuevo = !t.id, adm = esAdmin();
   const M = modal(`<h3 style="margin:0 0 12px">${nuevo ? "Nueva tarea" : "Tarea"}</h3>
     <div class="ifiltros"><label style="flex:1">Tarea<input class="i" id="fTit" value="${esc(t.titulo || "")}" maxlength="200"></label></div>
-    <div class="ifiltros mt"><label>Vence<input class="i" type="date" id="fVen" value="${esc(t.vence || "")}"></label>
+    <div class="ifiltros mt"><label>Vence<span id="fVen"></span></label>
       ${adm && TAR.perf.length ? `<label>Para<select class="i" id="fPara">${TAR.perf.map(p => `<option value="${esc(p.id)}"${(t.usuario || PERFIL.id) === p.id ? " selected" : ""}>${esc(p.id === PERFIL.id ? "Mí" : (p.nombre || p.email))}</option>`).join("")}</select></label>` : ""}</div>
     <div class="ifiltros mt"><label style="flex:2">Asegurado<input class="i" id="fAse" value="${esc(t.asegurado || "")}"></label><label>Póliza<input class="i" id="fPol" value="${esc(t.poliza || "")}"></label></div>
     <div class="ifiltros mt"><label style="flex:1">Nota<textarea class="i" id="fNot" rows="3" style="padding:10px 12px;font:inherit">${esc(t.nota || "")}</textarea></label></div>
     <label class="note" style="display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" id="fImp"${t.importante ? " checked" : ""}> ⭐ Importante</label>
     ${!nuevo ? `<label class="note" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="fHec"${t.hecha ? " checked" : ""}> ✓ Hecha</label>` : ""}
+    <div class="tadj mt"><div id="fAdj"></div><label class="tadjb">📎 Agregar archivo<input type="file" id="fFile" multiple hidden></label></div>
+    ${!nuevo ? `<p class="note" style="margin:10px 0 0">Actualizado ${esc(hace(tMod(t)))}${t.creado_por && t.creado_por !== PERFIL.id && nomPerf(t.creado_por) ? " · creada por " + esc(nomPerf(t.creado_por)) : ""}</p>` : ""}
     <p class="note" id="fMsg"></p>
     <div class="modal-pie">${nuevo ? "<span></span>" : '<button class="btn ghost peligro" id="fBor">Eliminar</button>'}<span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cancelar</button><button class="btn pri" id="fOk">Guardar</button></span></div>`, 560);
+  const fVen = selFecha(M.q("#fVen"), t.vence || "");
+  let adj = (t.adjuntos || []).slice(); const quitar = [];
+  const pAdj = () => { M.q("#fAdj").innerHTML = adj.map((a, i) => `<div class="tadjf"><a href="#" data-ab="${i}">📄 ${esc(a.name)}</a><button type="button" class="tfx" data-aq="${i}" title="Quitar">✕</button></div>`).join(""); };
+  pAdj();
+  M.q("#fAdj").onclick = async e => { e.preventDefault(); const a = e.target.closest("[data-ab]"), q = e.target.closest("[data-aq]");
+    if (a) { try { window.open(await DI.urlArchivo(adj[+a.dataset.ab].path), "_blank"); } catch (er) { M.q("#fMsg").textContent = er.message; } }
+    if (q) { quitar.push(adj[+q.dataset.aq].path); adj.splice(+q.dataset.aq, 1); pAdj(); } };
+  M.q("#fFile").onchange = async e => { const fs = [...e.target.files]; e.target.value = ""; M.q("#fMsg").textContent = "Subiendo archivo…";
+    try { for (const f of fs) { if (f.size > 20e6) throw new Error(`${f.name} pesa más de 20 MB.`); adj.push({name: f.name, path: await DT.subir(f, M.q("#fPara") ? M.q("#fPara").value : (t.usuario || PERFIL.id))}); }
+      M.q("#fMsg").textContent = ""; pAdj(); } catch (er) { M.q("#fMsg").textContent = "No se pudo subir: " + er.message; } };
   setTimeout(() => M.q("#fTit").focus(), 50);
   M.q("#fOk").onclick = async () => { const tit = M.q("#fTit").value.trim(); if (!tit) return M.q("#fTit").focus();
     M.q("#fMsg").textContent = "Guardando…";
-    try { const g = await DT.guardar(Object.assign({}, t, {titulo: tit, vence: M.q("#fVen").value, asegurado: M.q("#fAse").value.trim(), poliza: M.q("#fPol").value.trim(), nota: M.q("#fNot").value.trim(),
-        importante: M.q("#fImp").checked, hecha: M.q("#fHec") ? M.q("#fHec").checked : false, hecha_en: M.q("#fHec") && M.q("#fHec").checked === !!t.hecha ? t.hecha_en : null, usuario: M.q("#fPara") ? M.q("#fPara").value : (t.usuario || PERFIL.id)}));
+    try { const g = await DT.guardar(Object.assign({}, t, {titulo: tit, vence: fVen.get(), asegurado: M.q("#fAse").value.trim(), poliza: M.q("#fPol").value.trim(), nota: M.q("#fNot").value.trim(),
+        importante: M.q("#fImp").checked, hecha: M.q("#fHec") ? M.q("#fHec").checked : false, hecha_en: M.q("#fHec") && M.q("#fHec").checked === !!t.hecha ? t.hecha_en : null, usuario: M.q("#fPara") ? M.q("#fPara").value : (t.usuario || PERFIL.id), adjuntos: adj}));
+      for (const pth of quitar) await DI.quitarArchivo(pth).catch(() => {});
       const i = TAR.lista.findIndex(x => x.id === g.id); if (i >= 0) TAR.lista[i] = g; else TAR.lista.unshift(g);
       M.cerrar(); if ($("#tCont")) pintarTareas(); else { tareasBadge(); avisoTarea(); } }
     catch (e) { M.q("#fMsg").textContent = errTar(e); } };
