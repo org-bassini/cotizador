@@ -792,8 +792,12 @@ function csv(nombre, filas) {
 }
 
 /* ---------- pantalla ---------- */
+/* Oportunidades es una sección aparte del menú, pero usa los mismos datos y filtros que Estadísticas */
+const esOpo = () => location.hash.startsWith("#oportunidades");
+function vOportunidades(v) { return vEstadisticas(v); }
 async function vEstadisticas(v) {
-  v.innerHTML = `<div class="tb-top"><div><h2 class="t">Estadísticas</h2><p class="st" style="margin-bottom:0">${esAdmin() ? "Tablero comercial · Segurometal + El Norte Seguros" : "Seguí tu cartera y tu cobranza mes a mes."}</p></div><span class="badge" id="tbCorte">Último corte —</span></div><div id="eBody"><p>Cargando…</p></div>`;
+  if (esOpo()) EST.tab = "opo"; else if (EST.tab === "opo") EST.tab = "car";
+  v.innerHTML = `<div class="tb-top"><div><h2 class="t">${esOpo() ? "Oportunidades" : "Estadísticas"}</h2><p class="st" style="margin-bottom:0">${esOpo() ? "Asegurados a los que les podés ofrecer algo más: venta cruzada y mejora de cobertura." : esAdmin() ? "Tablero comercial · Segurometal + El Norte Seguros" : "Seguí tu cartera y tu cobranza mes a mes."}</p></div><span class="badge" id="tbCorte">Último corte —</span></div><div id="eBody"><p>Cargando…</p></div>`;
   try {
     const reps = await DATA.reportes(), firma = reps.map(r => r.id + "·" + r.creado).join("|");
     if (EST.firma !== firma || !EST.resumen) { /* solo se vuelve a descargar si se publicó o borró algo */
@@ -824,7 +828,7 @@ function armarFiltros() {
       ${multiSelect("fCia", "Compañía", "Todas las compañías", [["Segurometal", "Segurometal"], ["El Norte", "El Norte"]], f.cia)}
       ${esAdmin() ? multiSelect("fLoc", "Localidad", "Todas las localidades", locs.map(l => [l, l]), f.loc) : ""}
       <button class="btn ghost" id="fLimpiar">Limpiar filtros</button></div>
-    <div class="tabs" role="tablist">${[["car", "Pólizas vigentes"], ["cob", "Cobranza"], ["det", "Detalle cartera"], ["opo", "Oportunidades"]].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${EST.tab === k}">${icTab(TAB_IC[k])}${t}</button>`).join("")}</div>
+    ${esOpo() ? "" : `<div class="tabs" role="tablist">${[["car", "Pólizas vigentes"], ["cob", "Cobranza"], ["det", "Detalle cartera"]].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${EST.tab === k}">${icTab(TAB_IC[k])}${t}</button>`).join("")}</div>`}
     <div id="eCont"></div>`;
   $("#fMes").value = EST.periodo; $("#fMes").onchange = e => { EST.periodo = e.target.value; EST.pag = 0; refrescar(); };
   activarMS("fOrg", f.org); activarMS("fProd", f.prod); activarMS("fRama", f.rama); activarMS("fCia", f.cia); activarMS("fLoc", f.loc);

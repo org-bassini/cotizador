@@ -392,7 +392,7 @@ nav a.sub svg{width:17px;height:17px;opacity:.8}
   </main>
 </div>
 
-<script src="estadisticas.js?v=20261126c"></script>
+<script src="estadisticas.js?v=20261201a"></script>
 <script src="interesados.js?v=20261126a"></script>
 <script src="siniestros.js?v=20261110k"></script>
 <script src="tareas.js?v=20261201g"></script>
@@ -425,6 +425,7 @@ const PSTORE = "cotizador-pas-productor"; // perfil que usa el cotizador de Auto
 
 const ICONS = {
   inicio:'<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>',
+  opo:'<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',
   tareas:'<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8 12.5l2.7 2.7L16.5 9"/>',
   cot:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/>',
   stats:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
@@ -599,9 +600,10 @@ function armarMenu(){
     <a href="#tareas" data-r="tareas">${svg("tareas",19)}<span>Tareas</span></a>
     <div class="grupo${menuAbierto("cot")?" open":""}" data-g="cot"><button type="button" class="gbtn">${svg("cot",19)}<span>Cotizadores</span>${svg("chev",16)}</button>
       <div class="gsub"><a href="#cotizadores" data-r="cotizadores" class="sub">${svg("cot",17)}Todos</a>${sub}<a href="#interesados" data-r="interesados" class="sub">${svg("users",17)}Interesados</a></div></div>
-    <a href="#estadisticas" data-r="estadisticas">${svg("stats",19)}<span>Estadísticas</span></a>
     <a href="#deuda" data-r="deuda">${svg("deuda",19)}<span>Deuda</span></a>
     <a href="#siniestros" data-r="siniestros">${svg("sin",19)}<span>Siniestros</span></a>
+    <a href="#estadisticas" data-r="estadisticas">${svg("stats",19)}<span>Estadísticas</span></a>
+    <a href="#oportunidades" data-r="oportunidades">${svg("opo",19)}<span>Oportunidades</span></a>
     <a href="#perfil" data-r="perfil">${svg("perfil",19)}<span>Mi perfil</span></a>`;
   if(esAdmin()){
     h+=`<div class="grupo${menuAbierto("ofi")?" open":""}" data-g="ofi"><button type="button" class="gbtn">${svg("users",19)}<span>Oficina</span>${svg("chev",16)}</button>
@@ -622,7 +624,7 @@ function agregarBorrar(root){ (root.querySelectorAll ? root : document).querySel
   x.addEventListener("click",e=>{e.preventDefault();e.stopPropagation(); i.value=""; i.dispatchEvent(new Event("input",{bubbles:true})); i.dispatchEvent(new Event("change",{bubbles:true})); i.focus();});
   i.after(x); }); }
 new MutationObserver(ms=>{ for(const m of ms) for(const n of m.addedNodes) if(n.nodeType===1 && (n.classList.contains("buscador") || n.querySelector && n.querySelector(".buscador"))) agregarBorrar(n.classList.contains("buscador") ? n.parentNode : n); }).observe(document.body,{childList:true,subtree:true});
-const VISTAS = {inicio:vInicio, tareas:vTareas, cotizadores:vCotizadores, interesados:vInteresados, cotizador:vCotizador, estadisticas:vEstadisticas, deuda:vDeuda, siniestros:vSiniestrosCasos, perfil:vPerfil, subir:vSubir, unificar:vUnificar, productores:vProductores};
+const VISTAS = {inicio:vInicio, tareas:vTareas, cotizadores:vCotizadores, interesados:vInteresados, cotizador:vCotizador, estadisticas:vEstadisticas, oportunidades:vOportunidades, deuda:vDeuda, siniestros:vSiniestrosCasos, perfil:vPerfil, subir:vSubir, unificar:vUnificar, productores:vProductores};
 function router(){
   if($("#app").classList.contains("hidden")) return;
   const [r, arg] = location.hash.slice(1).split("/");
@@ -646,12 +648,13 @@ function vInicio(v){
   <div class="hero"><div><h2>¡Hola${nombre?", "+esc(nombre):""}!</h2>
     <p>Bienvenido al portal de la Organización. Cotizá, seguí tu cartera, la deuda y los siniestros desde un solo lugar.</p></div>
     <img src="img/iso-blanco.png" alt=""></div>
-  <div class="grid g3">
+  <div class="grid g4">
     ${tile("tareas","tareas","Tareas","Tus pendientes con los asegurados.")}
     ${tile("cotizadores","cot","Cotizadores","Auto, Moto, Flota, Hogar, Comercio, AP y Transporte.")}
-    ${tile("estadisticas","stats","Estadísticas","Tu cartera vigente y tu cobranza.")}
     ${tile("deuda","deuda","Deuda","Cuotas vencidas y por vencer de tus asegurados.")}
     ${tile("siniestros","sin","Siniestros","Seguimiento de los siniestros de tus asegurados.")}
+    ${tile("estadisticas","stats","Estadísticas","Tu cartera vigente y tu cobranza.")}
+    ${tile("oportunidades","opo","Oportunidades","Venta cruzada y mejora de cobertura.")}
     ${tile("perfil","perfil","Mi perfil","Nombre, matrícula y contacto.")}
   </div>
 `;
