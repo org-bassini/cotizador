@@ -110,7 +110,7 @@ function pintarTareas() {
       <label class="tsel">Ordenar por<select class="i" id="tOrd">${[["vence", "Fecha de vencimiento"], ["alfa", "Alfabético (A-Z)"], ["mod", "Última modificación"]].map(([k, t]) => `<option value="${k}"${TAR.orden === k ? " selected" : ""}>${t}</option>`).join("")}</select></label></div>
     <form class="card tnueva" id="tForm" autocomplete="off">
       <span class="tmas">＋</span><input class="i" id="tTit" placeholder="Agregar una tarea · Ej: adherir al débito la póliza 5497938" maxlength="200">
-      <span id="tVen"></span>${otroQuien}
+      <span id="tVen"></span>
       <button type="button" class="testr" id="tImp" title="Importante" aria-pressed="false">☆</button>
       <button class="btn pri" type="submit">Agregar</button>
     </form>
@@ -125,7 +125,7 @@ function pintarTareas() {
   const fNueva = selFecha($("#tVen"), "");
   let imp = false; $("#tImp").onclick = () => { imp = !imp; $("#tImp").textContent = imp ? "★" : "☆"; $("#tImp").classList.toggle("on", imp); };
   $("#tForm").onsubmit = async e => { e.preventDefault(); const tit = $("#tTit").value.trim(); if (!tit) return $("#tTit").focus();
-    try { const n = await DT.guardar({titulo: tit, vence: fNueva.get(), importante: imp, usuario: $("#tPara") ? $("#tPara").value : PERFIL.id});
+    try { const n = await DT.guardar({titulo: tit, vence: fNueva.get(), importante: imp, usuario: TAR.de !== "yo" && TAR.de !== "todos" ? TAR.de : PERFIL.id});
       TAR.lista.unshift(n); pintarTareas(); $("#tTit").focus(); } catch (er) { alert(errTar(er)); } };
   if ($("#tVerH")) $("#tVerH").onclick = () => { TAR.verHechas = !TAR.verHechas; pintarTareas(); };
   c.onclick = async e => {
