@@ -142,7 +142,7 @@ function filaTarea(t) {
   const meta = [];
   if (t.vence) meta.push(`<span class="${tVencida(t) ? "tv" : ""}">📅 ${esc(tDia(t.vence))}</span>`);
   if (t.asegurado || t.poliza) meta.push(`<span>👤 ${esc([t.asegurado, t.poliza && "Póliza " + t.poliza].filter(Boolean).join(" · "))}</span>`);
-  if (t.nota) meta.push(`<span title="${esc(t.nota)}">📝 Nota</span>`);
+  if (t.nota) meta.push(`<span class="tnota" title="${esc(t.nota)}">📝 ${esc(t.nota.length > 70 ? t.nota.slice(0, 70) + "…" : t.nota)}</span>`);
   if ((t.adjuntos || []).length) meta.push(`<span>📎 ${t.adjuntos.length}</span>`);
   if (esAdmin() && TAR.de !== "yo" && t.usuario !== PERFIL.id) meta.push(`<span>👥 ${esc(nomPerf(t.usuario) || "Productor")}</span>`);
   if (t.creado_por && t.creado_por !== t.usuario) meta.push(`<span>Asignada por ${esc(t.creado_por === PERFIL.id ? "vos" : (nomPerf(t.creado_por) || "la oficina"))}</span>`);
@@ -159,14 +159,16 @@ function fichaTarea(t) {
     <div class="ifiltros mt"><label>Vence<span id="fVen"></span></label>
       ${adm && TAR.perf.length ? `<label>Para<select class="i" id="fPara">${TAR.perf.map(p => `<option value="${esc(p.id)}"${(t.usuario || PERFIL.id) === p.id ? " selected" : ""}>${esc(p.id === PERFIL.id ? "Mí" : (p.nombre || p.email))}</option>`).join("")}</select></label>` : ""}</div>
     <div class="ifiltros mt"><label style="flex:2">Asegurado<input class="i" id="fAse" value="${esc(t.asegurado || "")}"></label><label>Póliza<input class="i" id="fPol" value="${esc(t.poliza || "")}"></label></div>
-    <div class="ifiltros mt"><label style="flex:1">Nota<textarea class="i" id="fNot" rows="3" style="padding:10px 12px;font:inherit">${esc(t.nota || "")}</textarea></label></div>
     <label class="note" style="display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" id="fImp"${t.importante ? " checked" : ""}> ⭐ Importante</label>
     ${!nuevo ? `<label class="note" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="fHec"${t.hecha ? " checked" : ""}> ✓ Hecha</label>` : ""}
     <div class="tadj mt"><div id="fAdj"></div><label class="tadjb">📎 Agregar archivo<input type="file" id="fFile" multiple hidden></label></div>
-    ${!nuevo ? `<p class="note" style="margin:10px 0 0">Actualizado ${esc(hace(tMod(t)))}${t.creado_por && t.creado_por !== PERFIL.id && nomPerf(t.creado_por) ? " · creada por " + esc(nomPerf(t.creado_por)) : ""}</p>` : ""}
+    <div class="tobs mt"><div class="tobs-t">📝 Observaciones</div>
+      <textarea id="fNot" rows="4" placeholder="Escribí acá lo que haga falta: qué te dijo, qué falta, a quién llamar…">${esc(t.nota || "")}</textarea>
+      ${!nuevo ? `<div class="note tobs-p">Actualizado ${esc(hace(tMod(t)))}${t.creado_por && t.creado_por !== PERFIL.id && nomPerf(t.creado_por) ? " · creada por " + esc(nomPerf(t.creado_por)) : ""}</div>` : ""}</div>
     <p class="note" id="fMsg"></p>
     <div class="modal-pie">${nuevo ? "<span></span>" : '<button class="btn ghost peligro" id="fBor">Eliminar</button>'}<span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cancelar</button><button class="btn pri" id="fOk">Guardar</button></span></div>`, 560);
   const fVen = selFecha(M.q("#fVen"), t.vence || "");
+  const ta = M.q("#fNot"), crece = () => { ta.style.height = "auto"; ta.style.height = Math.max(96, ta.scrollHeight + 2) + "px"; }; ta.oninput = crece; setTimeout(crece, 0);
   let adj = (t.adjuntos || []).slice(); const quitar = [];
   const pAdj = () => { M.q("#fAdj").innerHTML = adj.map((a, i) => `<div class="tadjf"><a href="#" data-ab="${i}">📄 ${esc(a.name)}</a><button type="button" class="tfx" data-aq="${i}" title="Quitar">✕</button></div>`).join(""); };
   pAdj();
