@@ -12,8 +12,10 @@ create table if not exists public.tareas (
   importante  boolean not null default false,
   hecha       boolean not null default false,
   hecha_en    timestamptz,
-  creado      timestamptz not null default now()
+  creado      timestamptz not null default now(),
+  actualizado timestamptz not null default now()
 );
+alter table public.tareas add column if not exists actualizado timestamptz not null default now();
 create index if not exists tareas_usuario_idx on public.tareas(usuario);
 alter table public.tareas enable row level security;
 drop policy if exists tareas_ver on public.tareas;

@@ -2,7 +2,8 @@
    Tareas: lista de pendientes de cada productor (estilo "To Do").
    Tabla tareas (supabase/tareas.sql). Cada uno ve las suyas; la oficina ve todas y puede asignar.
    ========================================================= */
-const TAR = {lista: [], perf: [], filtro: "pend", de: "yo", verHechas: false, err: ""};
+const TAR = {lista: [], perf: [], filtro: "pend", de: "yo", verHechas: false, err: "", orden: (() => { try { return localStorage.getItem("portal-tareas-orden") || "vence"; } catch (e) { return "vence"; } })()};
+const tMod = t => t.actualizado || t.creado || "";
 const MEMT = [
   {id: "t1", usuario: "demo-pas", creado_por: "demo-pas", titulo: "Adherir al débito la póliza 5497938", asegurado: "Rodriguez Hector Marcelo", poliza: "5497938", vence: null, importante: true, hecha: false, nota: "Pidió pasar a débito con la tarjeta Visa", creado: new Date().toISOString()},
   {id: "t2", usuario: "demo-pas", creado_por: "demo-pas", titulo: "Mandar cotización de hogar", asegurado: "Colonna Ramiro", poliza: "", vence: null, importante: false, hecha: false, nota: "", creado: new Date().toISOString()},
@@ -15,7 +16,7 @@ const DT = {
     const out = []; for (let i = 0; ; i += 1000) { const {data, error} = await sb.from("tareas").select("*").order("creado", {ascending: false}).range(i, i + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; } },
   async guardar(t) {
     const f = {titulo: t.titulo, nota: t.nota || "", vence: t.vence || null, importante: !!t.importante, hecha: !!t.hecha, hecha_en: t.hecha ? (t.hecha_en || new Date().toISOString()) : null,
-      asegurado: t.asegurado || "", poliza: t.poliza || "", usuario: t.usuario || PERFIL.id};
+      asegurado: t.asegurado || "", poliza: t.poliza || "", usuario: t.usuario || PERFIL.id, actualizado: new Date().toISOString()};
     if (DEMO) { if (t.id) { Object.assign(MEMT.find(x => x.id === t.id), f); return Object.assign({}, t, f); }
       const n = Object.assign({id: "t" + Date.now(), creado_por: PERFIL.id, creado: new Date().toISOString()}, f); MEMT.unshift(n); return Object.assign({}, n); }
     const q = t.id ? sb.from("tareas").update(f).eq("id", t.id) : sb.from("tareas").insert(Object.assign({creado_por: PERFIL.id}, f));
@@ -61,12 +62,16 @@ function pintarTareas() {
   const cuenta = {pend: pend.length, imp: pend.filter(t => t.importante).length, venc: pend.filter(tVencida).length, hoy: pend.filter(t => t.vence === hoy).length};
   let L = TAR.filtro === "imp" ? pend.filter(t => t.importante) : TAR.filtro === "venc" ? pend.filter(tVencida) : TAR.filtro === "hoy" ? pend.filter(t => t.vence && t.vence <= hoy) : pend;
   L = L.slice().sort((a, b) => (a.vence || "9999") < (b.vence || "9999") ? -1 : (a.vence || "9999") > (b.vence || "9999") ? 1 : (b.importante - a.importante) || String(b.creado).localeCompare(String(a.creado)));
-  const grupos = [["Vencidas", L.filter(tVencida)], ["Hoy", L.filter(t => t.vence === hoy)], ["Próximas", L.filter(t => t.vence > hoy)], ["Sin fecha", L.filter(t => !t.vence)]].filter(g => g[1].length);
+  const alfa = (a, b) => String(a.titulo).localeCompare(String(b.titulo), "es", {sensitivity: "base"});
+  if (TAR.orden === "alfa") L.sort(alfa); else if (TAR.orden === "mod") L.sort((a, b) => tMod(b).localeCompare(tMod(a)));
+  const grupos = TAR.orden !== "vence" ? (L.length ? [[TAR.orden === "alfa" ? "De la A a la Z" : "Últimas modificadas", L]] : []) : [["Vencidas", L.filter(tVencida)], ["Hoy", L.filter(t => t.vence === hoy)], ["Próximas", L.filter(t => t.vence > hoy)], ["Sin fecha", L.filter(t => !t.vence)]].filter(g => g[1].length);
   const chip = (k, t, n) => `<button type="button" class="rchip${TAR.filtro === k ? " on" : ""}" data-tf="${k}">${t}${n ? ` <b>${n}</b>` : ""}</button>`;
   const otroQuien = adm && TAR.perf.length ? `<label class="tsel">Para<select class="i" id="tPara">${TAR.perf.map(p => `<option value="${esc(p.id)}"${(TAR.de !== "yo" && TAR.de !== "todos" ? TAR.de : PERFIL.id) === p.id ? " selected" : ""}>${esc(p.id === PERFIL.id ? "Mí" : (p.nombre || p.email))}</option>`).join("")}</select></label>` : "";
   c.innerHTML = `
     ${adm ? `<div class="ifiltros" style="margin:10px 0 0"><label>Ver tareas de<select class="i" id="tDe"><option value="yo"${TAR.de === "yo" ? " selected" : ""}>Mías</option><option value="todos"${TAR.de === "todos" ? " selected" : ""}>Todos los productores</option>${TAR.perf.filter(p => p.id !== PERFIL.id).map(p => `<option value="${esc(p.id)}"${TAR.de === p.id ? " selected" : ""}>${esc(p.nombre || p.email)}</option>`).join("")}</select></label></div>` : ""}
-    <div class="res-chips" style="margin:14px 0 10px">${chip("pend", "Pendientes", cuenta.pend)}${chip("hoy", "📅 Para hoy", cuenta.hoy + cuenta.venc)}${chip("venc", "⏰ Vencidas", cuenta.venc)}${chip("imp", "⭐ Importantes", cuenta.imp)}</div>
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap;margin:14px 0 10px">
+      <div class="res-chips" style="margin:0">${chip("pend", "Pendientes", cuenta.pend)}${chip("hoy", "📅 Para hoy", cuenta.hoy + cuenta.venc)}${chip("venc", "⏰ Vencidas", cuenta.venc)}${chip("imp", "⭐ Importantes", cuenta.imp)}</div>
+      <label class="tsel">Ordenar por<select class="i" id="tOrd">${[["vence", "Fecha de vencimiento"], ["alfa", "Alfabético (A-Z)"], ["mod", "Última modificación"]].map(([k, t]) => `<option value="${k}"${TAR.orden === k ? " selected" : ""}>${t}</option>`).join("")}</select></label></div>
     <form class="card tnueva" id="tForm" autocomplete="off">
       <span class="tmas">＋</span><input class="i" id="tTit" placeholder="Agregar una tarea · Ej: adherir al débito la póliza 5497938" maxlength="200">
       <label class="tsel">Vence<input class="i" type="date" id="tVen"></label>${otroQuien}
@@ -76,8 +81,9 @@ function pintarTareas() {
     <div id="tLista">${grupos.length ? grupos.map(([g, l]) => `<div class="tgrupo${g === "Vencidas" ? " venc" : ""}">${g} <span>${l.length}</span></div><div class="card tl">${l.map(filaTarea).join("")}</div>`).join("")
       : `<div class="card" style="text-align:center;padding:28px"><p style="margin:0;font-size:28px">✅</p><p class="note" style="margin:6px 0 0">${TAR.filtro === "pend" ? "No tenés tareas pendientes." : "No hay tareas en este filtro."}</p></div>`}</div>
     ${hechas.length ? `<button type="button" class="tgrupo tbtn" id="tVerH">${TAR.verHechas ? "▾" : "▸"} Completadas <span>${hechas.length}</span></button>
-      ${TAR.verHechas ? `<div class="card tl">${hechas.sort((a, b) => String(b.hecha_en || "").localeCompare(String(a.hecha_en || ""))).map(filaTarea).join("")}</div>` : ""}` : ""}`;
+      ${TAR.verHechas ? `<div class="card tl">${hechas.sort(TAR.orden === "alfa" ? alfa : TAR.orden === "mod" ? (a, b) => tMod(b).localeCompare(tMod(a)) : (a, b) => String(b.hecha_en || "").localeCompare(String(a.hecha_en || ""))).map(filaTarea).join("")}</div>` : ""}` : ""}`;
 
+  $("#tOrd").onchange = e => { TAR.orden = e.target.value; try { localStorage.setItem("portal-tareas-orden", TAR.orden); } catch (er) {} pintarTareas(); };
   if ($("#tDe")) $("#tDe").onchange = e => { TAR.de = e.target.value; pintarTareas(); };
   c.querySelectorAll("[data-tf]").forEach(b => b.onclick = () => { TAR.filtro = b.dataset.tf; pintarTareas(); });
   let imp = false; $("#tImp").onclick = () => { imp = !imp; $("#tImp").textContent = imp ? "★" : "☆"; $("#tImp").classList.toggle("on", imp); };
