@@ -16,7 +16,7 @@ const DT = {
     const out = []; for (let i = 0; ; i += 1000) { const {data, error} = await sb.from("tareas").select("*").order("creado", {ascending: false}).range(i, i + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; } },
   async guardar(t) {
     const f = {titulo: t.titulo, nota: t.nota || "", vence: t.vence || null, importante: !!t.importante, hecha: !!t.hecha, hecha_en: t.hecha ? (t.hecha_en || new Date().toISOString()) : null,
-      asegurado: t.asegurado || "", poliza: t.poliza || "", usuario: t.usuario || PERFIL.id, adjuntos: t.adjuntos || [], actualizado: new Date().toISOString()};
+      asegurado: t.asegurado || "", poliza: t.poliza || "", usuario: t.usuario || PERFIL.id, adjuntos: t.adjuntos || [], pasos: t.pasos || [], actualizado: new Date().toISOString()};
     if (DEMO) { if (t.id) { Object.assign(MEMT.find(x => x.id === t.id), f); return Object.assign({}, t, f); }
       const n = Object.assign({id: "t" + Date.now(), creado_por: PERFIL.id, creado: new Date().toISOString()}, f); MEMT.unshift(n); return Object.assign({}, n); }
     const q = t.id ? sb.from("tareas").update(f).eq("id", t.id) : sb.from("tareas").insert(Object.assign({creado_por: PERFIL.id}, f));
@@ -143,6 +143,7 @@ function filaTarea(t) {
   if (t.vence) meta.push(`<span class="${tVencida(t) ? "tv" : ""}">📅 ${esc(tDia(t.vence))}</span>`);
   if (t.asegurado || t.poliza) meta.push(`<span>👤 ${esc([t.asegurado, t.poliza && "Póliza " + t.poliza].filter(Boolean).join(" · "))}</span>`);
   if (t.nota) meta.push(`<span class="tnota" title="${esc(t.nota)}">📝 ${esc(t.nota.length > 70 ? t.nota.slice(0, 70) + "…" : t.nota)}</span>`);
+  const ps = t.pasos || []; if (ps.length) meta.push(`<span class="${ps.every(p => p.h) ? "tpok" : ""}">☑ ${ps.filter(p => p.h).length} de ${ps.length}</span>`);
   if ((t.adjuntos || []).length) meta.push(`<span>📎 ${t.adjuntos.length}</span>`);
   if (esAdmin() && TAR.de !== "yo" && t.usuario !== PERFIL.id) meta.push(`<span>👥 ${esc(nomPerf(t.usuario) || "Productor")}</span>`);
   if (t.creado_por && t.creado_por !== t.usuario) meta.push(`<span>Asignada por ${esc(t.creado_por === PERFIL.id ? "vos" : (nomPerf(t.creado_por) || "la oficina"))}</span>`);
@@ -156,6 +157,7 @@ function fichaTarea(t) {
   const nuevo = !t.id, adm = esAdmin();
   const M = modal(`<h3 style="margin:0 0 12px">${nuevo ? "Nueva tarea" : "Tarea"}</h3>
     <div class="ifiltros"><label style="flex:1">Tarea<input class="i" id="fTit" value="${esc(t.titulo || "")}" maxlength="200"></label></div>
+    <div class="tpasos mt"><div id="fPasos"></div><form id="fPasoF" class="tpaso-n"><span>＋</span><input id="fPaso" placeholder="Paso siguiente" maxlength="200" autocomplete="off"></form></div>
     <div class="ifiltros mt"><label>Vence<span id="fVen"></span></label>
       ${adm && TAR.perf.length ? `<label>Para<select class="i" id="fPara">${TAR.perf.map(p => `<option value="${esc(p.id)}"${(t.usuario || PERFIL.id) === p.id ? " selected" : ""}>${esc(p.id === PERFIL.id ? "Mí" : (p.nombre || p.email))}</option>`).join("")}</select></label>` : ""}</div>
     <div class="ifiltros mt"><label style="flex:2">Asegurado<input class="i" id="fAse" value="${esc(t.asegurado || "")}"></label><label>Póliza<input class="i" id="fPol" value="${esc(t.poliza || "")}"></label></div>
@@ -170,6 +172,16 @@ function fichaTarea(t) {
   const fVen = selFecha(M.q("#fVen"), t.vence || "");
   const ta = M.q("#fNot"), crece = () => { ta.style.height = "auto"; ta.style.height = Math.max(96, ta.scrollHeight + 2) + "px"; }; ta.oninput = crece; setTimeout(crece, 0);
   let adj = (t.adjuntos || []).slice(); const quitar = [];
+  /* pasos (punteo dentro de la tarea) */
+  const pasos = (t.pasos || []).map(p => Object.assign({}, p));
+  const pPasos = () => { M.q("#fPasos").innerHTML = pasos.map((p, i) => `<div class="tpaso${p.h ? " hecha" : ""}" data-pi="${i}"><button type="button" class="tchk ch" data-pc="${i}">${p.h ? "✓" : ""}</button>
+      <input class="tpaso-t" data-pt="${i}" value="${esc(p.t)}"><button type="button" class="tfx" data-pq="${i}" title="Quitar paso">✕</button></div>`).join(""); };
+  pPasos();
+  M.q("#fPasos").onclick = e => { const c = e.target.closest("[data-pc]"), q = e.target.closest("[data-pq]");
+    if (c) { pasos[+c.dataset.pc].h = !pasos[+c.dataset.pc].h; pPasos(); }
+    if (q) { pasos.splice(+q.dataset.pq, 1); pPasos(); } };
+  M.q("#fPasos").oninput = e => { const x = e.target.closest("[data-pt]"); if (x) pasos[+x.dataset.pt].t = x.value; };
+  M.q("#fPasoF").onsubmit = e => { e.preventDefault(); const v = M.q("#fPaso").value.trim(); if (!v) return; pasos.push({t: v, h: false}); M.q("#fPaso").value = ""; pPasos(); M.q("#fPaso").focus(); };
   const pAdj = () => { M.q("#fAdj").innerHTML = adj.map((a, i) => `<div class="tadjf"><a href="#" data-ab="${i}">📄 ${esc(a.name)}</a><button type="button" class="tfx" data-aq="${i}" title="Quitar">✕</button></div>`).join(""); };
   pAdj();
   M.q("#fAdj").onclick = async e => { e.preventDefault(); const a = e.target.closest("[data-ab]"), q = e.target.closest("[data-aq]");
@@ -182,7 +194,7 @@ function fichaTarea(t) {
   M.q("#fOk").onclick = async () => { const tit = M.q("#fTit").value.trim(); if (!tit) return M.q("#fTit").focus();
     M.q("#fMsg").textContent = "Guardando…";
     try { const g = await DT.guardar(Object.assign({}, t, {titulo: tit, vence: fVen.get(), asegurado: M.q("#fAse").value.trim(), poliza: M.q("#fPol").value.trim(), nota: M.q("#fNot").value.trim(),
-        importante: M.q("#fImp").checked, hecha: M.q("#fHec") ? M.q("#fHec").checked : false, hecha_en: M.q("#fHec") && M.q("#fHec").checked === !!t.hecha ? t.hecha_en : null, usuario: M.q("#fPara") ? M.q("#fPara").value : (t.usuario || PERFIL.id), adjuntos: adj}));
+        importante: M.q("#fImp").checked, hecha: M.q("#fHec") ? M.q("#fHec").checked : false, hecha_en: M.q("#fHec") && M.q("#fHec").checked === !!t.hecha ? t.hecha_en : null, usuario: M.q("#fPara") ? M.q("#fPara").value : (t.usuario || PERFIL.id), adjuntos: adj, pasos: pasos.filter(p => p.t.trim())}));
       for (const pth of quitar) await DI.quitarArchivo(pth).catch(() => {});
       const i = TAR.lista.findIndex(x => x.id === g.id); if (i >= 0) TAR.lista[i] = g; else TAR.lista.unshift(g);
       M.cerrar(); if ($("#tCont")) pintarTareas(); else { tareasBadge(); avisoTarea(); } }
