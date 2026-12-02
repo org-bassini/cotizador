@@ -885,10 +885,14 @@ async function vEstadisticas(v) {
 function armarFiltros() {
   const cods = [...new Set(EST.resumen.map(r => r.codigo_productor))];
   const orgs = [...new Set(cods.map(c => infoCod(c).organizador))].sort();
-  const prods = cods.map(c => [c, `${infoCod(c).productor} · ${c.replace(":", " ")}`]).sort((a, b) => a[1].localeCompare(b[1]));
-  const ramas = [...new Set(EST.resumen.map(r => r.rama))].filter(Boolean).sort();
-  const locs = [...new Set(cods.map(c => infoCod(c).localidad || "-"))].sort();
   const f = EST.f;
+  /* el listado de productores se achica según el organizador y la localidad elegidos */
+  const codsV = cods.filter(c => (!f.org.size || f.org.has(infoCod(c).organizador)) && (!f.loc.size || f.loc.has(infoCod(c).localidad || "-")));
+  for (const c of [...f.prod]) if (c !== "__ninguno__" && !codsV.includes(c)) f.prod.delete(c);
+  const prods = codsV.map(c => [c, `${infoCod(c).productor} · ${c.replace(":", " ")}`]).sort((a, b) => a[1].localeCompare(b[1]));
+  const ramas = [...new Set(EST.resumen.map(r => r.rama))].filter(Boolean).sort();
+  const locs = [...new Set(cods.filter(c => !f.org.size || f.org.has(infoCod(c).organizador)).map(c => infoCod(c).localidad || "-"))].sort();
+  for (const l of [...f.loc]) if (l !== "__ninguno__" && !locs.includes(l)) f.loc.delete(l);
   $("#eBody").innerHTML = `<div class="filterbar"><span class="fb-l">Filtro general</span>
       <div class="ms"><span class="ms-l">Mes</span><select class="i ms-sel" id="fMes">${EST.meses.slice().reverse().map(p => `<option value="${p}">${ES.mesTxt(p)}</option>`).join("")}</select></div>
       ${esAdmin() ? multiSelect("fOrg", "Organizador", "Todos los organizadores", orgs.map(o => [o, o]), f.org) : ""}
