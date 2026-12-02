@@ -542,9 +542,9 @@ const DATA = {
     if (DEMO) return MEM.registros.filter(r => r.tipo === "deuda" && (esAdmin() || (PERFIL.codigos || []).includes(r.codigo_productor)));
     return traerTodo("registros", "compania,periodo,codigo_productor,datos", q => q.eq("tipo", "deuda"));
   },
-  async detalle(periodo) {
-    if (DEMO) return MEM.registros.filter(r => r.periodo === periodo && (esAdmin() || (PERFIL.codigos || []).includes(r.codigo_productor)));
-    return traerTodo("registros", "tipo,compania,periodo,codigo_productor,datos", q => q.eq("periodo", periodo));
+  async detalle(periodo, tipos = ["cartera", "cobranza"]) { /* las coberturas (vehículos) y la deuda se traen aparte: pesan mucho */
+    if (DEMO) return MEM.registros.filter(r => r.periodo === periodo && tipos.includes(r.tipo) && (esAdmin() || (PERFIL.codigos || []).includes(r.codigo_productor)));
+    return traerTodo("registros", "tipo,compania,periodo,codigo_productor,datos", q => q.eq("periodo", periodo).in("tipo", tipos));
   }
 };
 const errBase = e => /reportes_tipo_check/i.test(e.message || "") ? "Falta habilitar el tipo de reporte “deuda”: corré en Supabase el archivo supabase/deuda.sql." : /resumen_mes|asegurados_mes|recalcular_resumen|buscar_asegurado|bajas_cartera|unificaciones|nombres_por_organizador|aplicar_unificaciones|padron|fecha_corte|resumen|parcial|does not exist|schema cache/i.test(e.message || "") ? "Falta actualizar la base de datos: corré en Supabase el archivo supabase/estadisticas.sql." : (e.message || String(e));
@@ -913,7 +913,8 @@ function refrescar() { /* repinta etiquetas de los filtros y la solapa */
   const abiertos = [...document.querySelectorAll(".ms.open")].map(x => x.id);
   const y = window.scrollY; armarFiltros(); abiertos.forEach(id => { const el = $("#" + id); el && el.classList.add("open"); }); window.scrollTo(0, y);
 }
-async function detallePer(p) { if (!EST.detalle[p]) EST.detalle[p] = await DATA.detalle(p); return EST.detalle[p]; }
+async function detallePer(p) { if (!EST.detalle[p]) EST.detalle[p] = DATA.detalle(p).catch(e => { delete EST.detalle[p]; throw e; }); return EST.detalle[p]; }
+async function detalleCob(p) { const k = "cob:" + p; if (!EST.detalle[k]) EST.detalle[k] = DATA.detalle(p, ["coberturas"]).catch(e => { delete EST.detalle[k]; throw e; }); return EST.detalle[k]; }
 
 /* ---------- tabla ordenable (clic en el encabezado: ascendente / descendente) ---------- */
 /* cols: [{t: título, v: r => valor para ordenar, h: r => html de la celda (opcional), num: bool}] */
@@ -1108,7 +1109,7 @@ async function opoMarcas(per, det) {
   const cru = new Set(Object.keys(fams).filter(k => fams[k].size === 1)), mej = new Set();
   for (const r of Object.values(EST.opoE || {})) if (r.tipo === "cruzada" && OPO_FIN.has(r.estado)) cru.delete(r.clave.split("|")[0]);
   const mCob = EST.reps.filter(r => r.tipo === "coberturas" && per10(r.periodo) <= per).map(r => per10(r.periodo)).sort().reverse()[0];
-  if (mCob) { let dC = []; try { dC = mCob === per ? det : await detallePer(mCob); } catch (e) {}
+  if (mCob) { let dC = []; try { dC = await detalleCob(mCob); } catch (e) {}
     const V = dC.filter(r => r.tipo === "coberturas"), anio = +mCob.slice(0, 4), motos = new Set(V.filter(r => r.datos.r === "Motos").map(r => r.compania + "|" + r.datos.cb));
     for (const r of V) { const k = kA(r.datos.t); if (mej.has(k) || !fams[k]) continue; /* sólo asegurados con pólizas vigentes */
       if (ampliaciones(r, anio, motos).length && !OPO_FIN.has(opoEst("mejorar", mejClave(r)))) mej.add(k); } }
@@ -1127,6 +1128,11 @@ async function pintarTab() {
   const c = $("#eCont"), per = EST.periodo, iPer = EST.meses.indexOf(per), ant = EST.meses[iPer - 1], ia = EST.meses.includes(mesIA(per)) ? mesIA(per) : null;
   const repsMes = EST.reps.filter(r => per10(r.periodo) === per && r.tipo === "cartera");
   $("#tbCorte").textContent = `Último corte ${ES.mesCorto(per)}${repsMes.some(r => r.parcial) ? " · parcial" : ""}`;
+  if (EST.tab === "det" && EST.sub === "buscar") { /* el buscador consulta directo a la base: no hace falta esperar el detalle del mes */
+    c.innerHTML = `<div class="subtabs">${[["cartera", "Cartera"], ["buscar", "Buscar asegurado"]].map(([k, t]) => `<button data-sub="${k}" aria-selected="${EST.sub === k}">${icTab(TAB_IC[k], 15)}${t}</button>`).join("")}</div><div id="eSub"></div>`;
+    document.querySelectorAll("[data-sub]").forEach(b => b.onclick = () => { EST.sub = b.dataset.sub; pintarTab(); });
+    return pintarBuscar($("#eSub"), per, null);
+  }
   c.innerHTML = `<p class="note" style="margin-top:16px">Cargando…</p>`;
   let det, dAnt, dIA;
   try { [det, dAnt, dIA] = await Promise.all([detallePer(per), EST.tab === "car" && ant ? detallePer(ant) : null, EST.tab === "car" && ia ? detallePer(ia) : null]); }
@@ -1293,7 +1299,7 @@ async function pintarTab() {
       const repC = EST.reps.filter(r => r.tipo === "coberturas" && per10(r.periodo) <= per).map(r => per10(r.periodo)).sort().reverse();
       const mCob = repC[0];
       if (!mCob) { sub.innerHTML = '<div class="card mt"><p class="note" style="margin:0">Todavía no hay reportes de coberturas de automotor y motos publicados.</p></div>'; return; }
-      let dC; try { dC = mCob === per ? det : await detallePer(mCob); } catch (e) { return msg("#eSub", "err", errBase(e)); }
+      let dC; try { dC = await detalleCob(mCob); } catch (e) { return msg("#eSub", "err", errBase(e)); }
       if (EST.periodo !== per || EST.tab !== "opo" || EST.opo !== "mejorar") return;
       const V = dC.filter(r => r.tipo === "coberturas" && pasa(r)), anio = +mCob.slice(0, 4);
       /* vencimiento: por número de póliza en la cartera; si no está (Segurometal renumera), el próximo del asegurado */
@@ -1392,7 +1398,8 @@ async function pintarTab() {
   }
 }
 function pintarBuscar(sub, per, det) {
-  let MK = null; const mkP = opoMarcas(per, det).catch(() => null);
+  /* las etiquetas de oportunidad se calculan aparte; si todavía no están, se muestran apenas lleguen */
+  let MK = null; const mkP = (det ? Promise.resolve(det) : detallePer(per)).then(d => opoMarcas(per, d)).then(m => { MK = m; if ($("#bRes") && $("#bRes").children.length) ir(); return m; }).catch(() => null);
   sub.innerHTML = `<div class="card mt"><div class="ph"><h3>Estado de un asegurado</h3><span class="note">si tiene pólizas vigentes y en qué meses estuvo en cartera</span></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><label class="buscador" style="max-width:380px">${LUPA}<input class="i" id="bNom" placeholder="Apellido y/o nombre (mínimo 3 letras)" autocomplete="off"></label></div><div id="bRes" style="margin-top:14px"></div></div>`;
   let nBus = 0, tBus;
@@ -1400,7 +1407,7 @@ function pintarBuscar(sub, per, det) {
     const q = $("#bNom").value.trim(), yo = ++nBus; if (normTxt(q).replace(/ /g, "").length < 3) { $("#bRes").innerHTML = ""; return; }
     $("#bRes").innerHTML = '<p class="note">Buscando…</p>';
     let rows; try { rows = (await DATA.buscarAsegurado(q)).map(r => Object.assign({}, r, {periodo: per10(r.periodo)})).filter(r => pasa(r)); } catch (e) { if (yo === nBus) msg("#bRes", "err", errBase(e)); return; }
-    MK = await mkP; if (yo !== nBus) return; /* llegó una búsqueda más nueva */
+    if (yo !== nBus) return; /* llegó una búsqueda más nueva */
     if (!rows.length) return $("#bRes").innerHTML = '<p class="note">No encontré asegurados con ese nombre.</p>';
     const porA = {}; for (const r of rows) (porA[kA(r.datos.t)] || (porA[kA(r.datos.t)] = [])).push(r);
     $("#bRes").innerHTML = Object.values(porA).slice(0, 30).map(rs => { const n = (rs.find(r => r.compania === "Segurometal") || rs[0]).datos.t;
