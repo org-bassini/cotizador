@@ -718,7 +718,8 @@ const FEATS=[["RC","Responsabilidad Civil"],["PT","Personas transportadas"],["IT
 function rasgos(c){
   const f={},extra=[];
   const put=(k,n="")=>{if(!(k in f)||n)f[k]=n};
-  for(const t of [...lines(c.items),...lista(c.adicionales)]){let hit=false;
+  const adis=String(c.adicionales||"").trim()?lista(c.adicionales):separar(c).vis.filter(x=>x!==TRN); /* de cero: los adicionales tildados */
+  for(const t of [...lines(c.items),...adis]){let hit=false;
     const hasta=(t.match(/hasta (la suma asegurada|\$\s*[\d.]+)/i)||[])[1];
     if(/responsabilidad civil/i.test(t)){put("RC");hit=true}
     if(/transportad/i.test(t)){put("PT");hit=true}
@@ -761,8 +762,8 @@ function renderTabla(grupos,nc){
 const GRUA_SVG=`<svg class="ico" viewBox="0 0 32 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 14V9.5h5.5l2.5-4h6V14"/><path d="M16 14h2.5"/><path d="M10.5 9.5h5.5"/><path d="M16 8l11-5.5"/><path d="M27 2.5V9"/><path d="M27 9a1.6 1.6 0 1 1-1.6 1.6"/><path d="M16 14h5l5-3"/><circle cx="6" cy="15.5" r="2.2" fill="#fff"/><circle cx="14" cy="15.5" r="2.2" fill="#fff"/></svg>`;
 const tieneGrua=c=>c.grua===undefined||c.grua===null?/gr[uú]a|\bsos\b/i.test(c.items+" "+c.adicionales):!!c.grua;
 const TRN="Incluye todos los adicionales sin franquicia";
-const adisHTML=c=>{const l=separar(c).lista;if(!l.length)return"";const oc=c.ocultos||[];
-  return `<span class="lbl">Adicionales</span>`+l.map((a,i)=>`<label class="chk"><input type="checkbox" id="${c.id}-adi${i}" data-f="adi" value="${esc(a)}" ${oc.includes(a)?"":"checked"}>${esc(a)}</label>`).join("")};
+const adisHTML=c=>{const {lista:l,vis}=separar(c);if(!l.length)return"";
+  return `<span class="lbl">Adicionales</span>`+l.map((a,i)=>`<label class="chk"><input type="checkbox" id="${c.id}-adi${i}" data-f="adi" value="${esc(a)}" ${vis.includes(a)?"checked":""}>${esc(a)}</label>`).join("")};
 /* separa lo que cubre (lista con tilde) de los adicionales (chips) */
 const EXTRA=/granizo|parabrisa|luneta|cerradura|vidrio|cristal|gr[uú]a|\bsos\b/i;
 const ORDEN=["Granizo","Parabrisa y Luneta","Cerradura","Vidrios Laterales","Grúa"];
@@ -773,13 +774,24 @@ const LIM_ADI={
     C8:{"Parabrisa y Luneta":"hasta $350.000","Vidrios Laterales y Cerradura":"hasta $200.000","Granizo":"hasta $500.000"},
     C9:{"*":"hasta la suma asegurada"}},
   elnorte:{B2:{"Granizo":"40%"},C:{"*":"sin límite"},D:{"*":"sin límite"},
-    C1:{"Vidrios Laterales":"10%","Parabrisa y Luneta":"15%","Cerradura":"5%","Granizo":"40%"}}};
+    C1:{"Vidrios Laterales":"10%","Parabrisa y Luneta":"15%","Cristales de Techo":"15%","Cerradura":"5%","Granizo":"40%"}}};
+/* adicionales que trae cada cobertura (para tildar cuando la cotización se arma de cero, sin PDF). Con * = opcional: arranca sin tildar */
+const CAT_ADI={
+  segurometal:{C2:["Vidrios Laterales y Cerradura"],C3:["Parabrisa y Luneta","Vidrios Laterales y Cerradura"],
+    C8:["Granizo","Parabrisa y Luneta","Vidrios Laterales y Cerradura"],C9:["Granizo","Parabrisa y Luneta","Vidrios Laterales y Cerradura"]},
+  elnorte:{B2:["Granizo*"],C:["Granizo","Parabrisa y Luneta","Vidrios Laterales","Cerradura"],
+    C1:["Granizo","Parabrisa y Luneta","Vidrios Laterales","Cristales de Techo","Cerradura"]}};
+const catAdi=c=>(CAT_ADI[c.cia||S.compania]||{})[String(c.codigo||"").toUpperCase().trim()]||null;
+const bn=x=>String(x).replace(/\s*\(.*\)$/,""); /* nombre del adicional sin el límite */
 function limAdi(c){const t=(LIM_ADI[c.cia||S.compania]||{})[String(c.codigo||"").toUpperCase().trim()];if(!t)return null;
   const sa=num(S.suma),fmt=v=>/%$/.test(v)?(sa?`hasta $${pesos(Math.round(sa*parseFloat(v)/100))}`:`hasta ${v} de la suma asegurada`):v;
-  const o={};for(const k of ["Granizo","Parabrisa y Luneta","Vidrios Laterales y Cerradura","Cerradura","Vidrios Laterales"])if(t[k]||t["*"])o[k]=fmt(t[k]||t["*"]);
+  const o={};for(const k of ["Granizo","Parabrisa y Luneta","Vidrios Laterales y Cerradura","Cerradura","Vidrios Laterales","Cristales de Techo"])if(t[k]||t["*"])o[k]=fmt(t[k]||t["*"]);
   if(t["*"])delete o["Vidrios Laterales y Cerradura"];return o}
 function separar(c){
   const it=[],ch=[];let grua="";
+  /* cotización armada de cero: los adicionales de la cobertura aparecen solos para tildar */
+  const cat=!String(c.adicionales||"").trim()&&catAdi(c),opt=new Set();
+  if(cat){const LA=limAdi(c)||{};for(const k of cat){const n=k.replace("*","");if(k.endsWith("*"))opt.add(n);ch.push(n+(LA[n]?` (${LA[n]})`:""))}}
   for(const t of [...lines(c.items),...lista(c.adicionales)]){
     if(/transportad/i.test(t))continue;
     if(!EXTRA.test(t)){if(lines(c.items).includes(t))it.push(t);else ch.push(t);continue}
@@ -808,11 +820,11 @@ function separar(c){
   const pos=x=>{const i=ORDEN.findIndex(o=>x.startsWith(o));return i};
   const u=[...new Set(ch)].sort((a,b)=>{const ia=pos(a),ib=pos(b);return(ia<0?99:ia)-(ib<0?99:ib)});
   const tr=/todo riesgo/i.test(c.nombre)||/^D$/i.test(c.codigo);
-  const todos=tr?[TRN]:u, oc=c.ocultos||[], vis=todos.filter(x=>!oc.includes(x));
+  const on=c.adiOn||[], todos=tr?[TRN]:u, oc=c.ocultos||[], vis=todos.filter(x=>!oc.includes(x)&&!oc.includes(bn(x))&&(!opt.has(bn(x))||on.includes(bn(x))));
   const chips=vis.length?`<div class="chips">${vis.map(a=>`<span>${esc(a)}</span>`).join("")}</div>`:"";
   const conGrua=c.grua===undefined||c.grua===null?!!grua:c.grua;
   const gr=conGrua?`<div class="grua">${GRUA_SVG}<span>Incluye servicio de grúa</span></div>`:"";
-  return{it,chips,gr,lista:todos};
+  return{it,chips,gr,lista:todos,vis,opt};
 }
 function renderPage(){
   const vis=S.coberturas.filter(c=>c.mostrar).slice().sort((a,b)=>(num(a.cuota)||0)-(num(b.cuota)||0));
@@ -908,14 +920,16 @@ function renderCobs(){
 const form=document.getElementById("form");
 form.addEventListener("submit",e=>e.preventDefault());
 form.addEventListener("input",e=>{const el=e.target;
-  if(el.dataset.k){S[el.dataset.k]=el.value;if(el.dataset.k==="validez"){sincValidez();const t=document.getElementById("condiciones");if(t)t.value=S.condiciones}if(el.dataset.k==="compania")renderCobs()}
+  if(el.dataset.k){S[el.dataset.k]=el.value;if(el.dataset.k==="validez"){sincValidez();const t=document.getElementById("condiciones");if(t)t.value=S.condiciones}if(el.dataset.k==="compania"||el.dataset.k==="suma")renderCobs()}
   else if(el.dataset.f){const box=el.closest(".cob"),c=S.coberturas.find(x=>x.id===box.dataset.id);
-    if(el.dataset.f==="adi"){const oc=new Set(c.ocultos||[]);el.checked?oc.delete(el.value):oc.add(el.value);c.ocultos=[...oc]}
+    if(el.dataset.f==="adi"){const n=bn(el.value);
+      if(separar(c).opt.has(n)){const on=new Set(c.adiOn||[]);el.checked?on.add(n):on.delete(n);c.adiOn=[...on]}
+      else{const oc=new Set(c.ocultos||[]);oc.delete(el.value);el.checked?oc.delete(n):oc.add(n);c.ocultos=[...oc]}}
     else if(el.type==="checkbox"){c[el.dataset.f]=el.checked;box.classList.toggle("dest",c.destacar);box.classList.toggle("off",!c.mostrar)}else c[el.dataset.f]=el.value;
     if(el.dataset.f==="cia"&&c.cia===S.compania)c.cia="";
     if(el.dataset.f==="franquicia")c.franqTipo=""; /* monto escrito a mano: franquicia fija */
     if(["codigo","cuota","franquicia","cia"].includes(el.dataset.f))box.querySelector(".n").innerHTML=miniTxt(c);
-    if(["items","adicionales","nombre","codigo"].includes(el.dataset.f))box.querySelector(".adis").innerHTML=adisHTML(c)}
+    if(["items","adicionales","nombre","codigo","cia"].includes(el.dataset.f))box.querySelector(".adis").innerHTML=adisHTML(c)}
   else if(el.dataset.p){P[el.dataset.p]=el.value;guardarP();sumP()}
   else return;guardar();renderPage()});
 form.addEventListener("change",e=>{if(e.target.type==="checkbox"||e.target.tagName==="SELECT")form.dispatchEvent(new Event("input",{bubbles:true}))});
