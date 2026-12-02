@@ -86,7 +86,7 @@ async function identificar(file) {
   if (filas.slice(0, 4).some(r => /^RESUMEN DE CUOTAS$/i.test(String((r || [])[0] || "").trim()))) return {tipo: "en_deuda", file, filas};
   const h = (filas[0] || []).map(x => String(x || "").trim());
   const hu = h.map(x => x.toUpperCase());
-  if (hu.includes("COBERTURA") && hu.includes("APELLIDO Y NOMBRE") && hu.includes("MODELO")) return {tipo: "sm_cobaut", file, filas};
+  if ((hu.includes("COBERTURA") && hu.includes("APELLIDO Y NOMBRE") && hu.includes("MODELO")) || (hu.includes("CODCOBERTURAAUT") && hu.includes("NOMASEGURADO"))) return {tipo: "sm_cobaut", file, filas};
   if (hu.includes("COBER.") && hu.includes("DOMINIO") && hu.includes("SUPL.")) return {tipo: "en_cobaut", file, filas, hoja: wb.SheetNames[0]};
   if (h.includes("Tipo Operación") && h.includes("Premio Emitido")) {
     const creado = wb.Props && wb.Props.CreatedDate ? new Date(wb.Props.CreatedDate) : null;
@@ -195,6 +195,7 @@ function procesarConsolidada(id, pad) {
 function mesDeNombre(nombre) {
   let m = nombre.match(/(20\d{2})[-_. ](\d{1,2})(?!\d)/); if (m) return `${m[1]}-${m[2].padStart(2, "0")}-01`;
   m = nombre.match(/(?<!\d)(\d{1,2})[-_. ](20\d{2})/); if (m) return `${m[2]}-${m[1].padStart(2, "0")}-01`;
+  m = nombre.match(/(?<!\d)(\d{1,2})[-_.](\d{2})(?!\d)/); if (m && +m[1] >= 1 && +m[1] <= 12) return `20${m[2]}-${m[1].padStart(2, "0")}-01`; /* "11-26" = noviembre 2026 */
   return null; }
 function procesarCoberturas(id, pad) {
   const sm = id.tipo === "sm_cobaut", cia = sm ? "Segurometal" : "El Norte";
@@ -207,13 +208,21 @@ function procesarCoberturas(id, pad) {
   const L = nuevoLote(cia, "coberturas", periodo); L.archivos.push(id.file.name); if (corte) L.fecha_corte = corte;
   const RAM = sm ? RAMAS_SM : RAMAS_EN, sinCob = new Set();
   if (sm) {
-    const I = {pas: ix("PAS"), rama: ix("RAMA"), pol: ix("POLIZA"), t: ix("APELLIDO Y NOMBRE"), marca: ix("MARCA"), mod: ix("MODELO"), anio: ix("AÑO"), tipo: ix("TIPO"), cob: ix("COBERTURA")};
+    /* los nombres de las columnas cambian según de dónde se baje: se acepta cualquiera de los dos */
+    const ix2 = (...ns) => ns.map(ix).find(i => i >= 0) ?? -1;
+    const I = {pas: ix2("PAS", "CODPRODUCTOR"), rama: ix2("RAMA", "CODRAMA"), pol: ix2("POLIZA"), t: ix2("APELLIDO Y NOMBRE", "NOMASEGURADO"), marca: ix2("MARCA"), mod: ix2("MODELO"),
+      anio: ix2("AÑO", "ANIOVEHICULO"), tipo: ix2("TIPO", "TIPOVEHICULO"), cob: ix2("COBERTURA", "CODCOBERTURAAUT")};
+    const faltan = Object.entries(I).filter(([, v]) => v < 0).map(([k]) => k);
+    if (faltan.length) throw new Error(`Al archivo “${id.file.name}” le faltan columnas: ${faltan.join(", ")}.`);
+    const nuestros = new Set(pad.filter(x => x.compania === "Segurometal").map(x => String(x.codigo))); let ajenos = 0;
     const vistos = new Set();
-    for (const r of id.filas.slice(1)) { if (!r || r[I.pol] == null || r[I.pol] === "") continue;
+    for (const r of id.filas.slice(1)) { if (!r || !(ES.num(r[I.pol]) > 0)) continue;
+      if (nuestros.size && !nuestros.has(String(Math.round(ES.num(r[I.pas]))))) { ajenos++; continue; }
       const p = String(Math.round(ES.num(r[I.pol]))); if (vistos.has(p)) continue; vistos.add(p);
       const cb = String(r[I.cob] || "").trim().toUpperCase(); if (!COB.SM[cb]) sinCob.add(cb);
       L.filas.push({codigo_productor: "SM:" + Math.round(ES.num(r[I.pas])), datos: {p, t: ES.titulo(r[I.t]), r: RAM[Math.round(ES.num(r[I.rama]))] || "Rama " + r[I.rama],
         v: [r[I.marca], r[I.mod]].filter(x => x && String(x).trim() !== "-").join(" ").trim(), a: Math.round(ES.num(r[I.anio])) || null, ti: String(r[I.tipo] || "").trim(), cb}}); }
+    L.ajenos = ajenos;
   } else {
     /* las columnas cambian de un mes a otro: se buscan por nombre y se ignoran las que sobran */
     const ixA = () => { let i = ix("AÑO"); if (i < 0) i = h.findIndex(x => /^A\S{0,8}$/.test(x) && x !== "AJUSTE" && !/^A\w+$/.test(x)); if (i < 0 && ix("COMP.") >= 0) i = ix("COMP.") + 1; return i; };
@@ -561,7 +570,7 @@ function vSubir(v) {
       <li><b>El Norte · cartera vigente</b> (PolizasVigentes)</li>
       <li><b>Segurometal · cobranza</b> (cobconv .csv)</li>
       <li><b>El Norte · cobranza</b> (DetalleDeComisiones, uno por productor: soltalos todos juntos)</li>
-      <li><b>Coberturas automotor y motos</b> (Segurometal: MM-AAAA_Automotor, el mes sale del nombre · El Norte: el reporte crudo de pólizas vigentes de autos y de motos, soltalos juntos; el mes sale de la fecha del reporte y se quedan solo los productores del padrón).</li>
+      <li><b>Coberturas automotor y motos</b> (Segurometal: el reporte de automotor con el mes en el nombre, por ejemplo 11-26 o 11-2026 · El Norte: el reporte crudo de pólizas vigentes de autos y de motos, soltalos juntos; el mes sale de la fecha del reporte y se quedan solo los productores del padrón).</li>
       <li><b>Meses anteriores</b> (Cartera_Consolidada_MM-AAAA del tablero anterior). Se pueden soltar varios juntos.</li></ul>
       <p class="note">Antes de publicar vas a ver los controles: totales al centavo, pólizas, asegurados, organizadores y los avisos de datos faltantes. Si ya había un corte del mismo mes, el nuevo lo reemplaza.</p>
     </div>
