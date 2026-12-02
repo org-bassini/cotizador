@@ -765,13 +765,8 @@ const adisHTML=c=>{const l=separar(c).lista;if(!l.length)return"";const oc=c.ocu
 const EXTRA=/granizo|parabrisa|luneta|cerradura|vidrio|cristal|gr[uú]a|\bsos\b/i;
 const ORDEN=["Granizo","Parabrisa y Luneta","Cerradura","Vidrios Laterales","Grúa"];
 /* límites de los adicionales según compañía y cobertura (folletos Segurometal oct-2026 y El Norte) */
-const LIM_ADI={
-  segurometal:{C2:{"Vidrios Laterales y Cerradura":"hasta $90.000"},
-    C3:{"Parabrisa y Luneta":"hasta $180.000","Vidrios Laterales y Cerradura":"hasta $90.000"},
-    C8:{"Parabrisa y Luneta":"hasta $350.000","Vidrios Laterales y Cerradura":"hasta $200.000","Granizo":"hasta $500.000"},
-    C9:{"*":"hasta la suma asegurada"}},
-  elnorte:{B2:{"Granizo":"40%"},C:{"*":"sin límite"},D:{"*":"sin límite"},
-    C1:{"Vidrios Laterales":"10%","Parabrisa y Luneta":"15%","Cerradura":"5%","Granizo":"40%"}}};
+/* motos: los folletos de adicionales (granizo, cristales, cerraduras) son solo para autos */
+const LIM_ADI={};
 function limAdi(c){const t=(LIM_ADI[c.cia||S.compania]||{})[String(c.codigo||"").toUpperCase().trim()];if(!t)return null;
   const sa=num(S.suma),fmt=v=>/%$/.test(v)?(sa?`hasta $${pesos(Math.round(sa*parseFloat(v)/100))}`:`hasta ${v} de la suma asegurada`):v;
   const o={};for(const k of ["Granizo","Parabrisa y Luneta","Vidrios Laterales y Cerradura","Cerradura","Vidrios Laterales"])if(t[k]||t["*"])o[k]=fmt(t[k]||t["*"]);
