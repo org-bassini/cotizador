@@ -66,7 +66,7 @@ function leerCSV(buf) {
 async function identificar(file) {
   const buf = await file.arrayBuffer();
   const u8 = new Uint8Array(buf.slice(0, 4));
-  const esZip = u8[0] === 0x50 && u8[1] === 0x4b;
+  const esZip = (u8[0] === 0x50 && u8[1] === 0x4b) || (u8[0] === 0xD0 && u8[1] === 0xCF && u8[2] === 0x11 && u8[3] === 0xE0); /* xlsx o xls viejo */
   if (!esZip) {
     const filas = leerCSV(buf);
     const h = filas[0] || [];
@@ -87,7 +87,7 @@ async function identificar(file) {
   const h = (filas[0] || []).map(x => String(x || "").trim());
   const hu = h.map(x => x.toUpperCase());
   if (hu.includes("COBERTURA") && hu.includes("APELLIDO Y NOMBRE") && hu.includes("MODELO")) return {tipo: "sm_cobaut", file, filas};
-  if (hu.includes("COBER.") && hu.includes("DOMINIO") && hu.includes("SUPL.")) return {tipo: "en_cobaut", file, filas};
+  if (hu.includes("COBER.") && hu.includes("DOMINIO") && hu.includes("SUPL.")) return {tipo: "en_cobaut", file, filas, hoja: wb.SheetNames[0]};
   if (h.includes("Tipo Operación") && h.includes("Premio Emitido")) {
     const creado = wb.Props && wb.Props.CreatedDate ? new Date(wb.Props.CreatedDate) : null;
     return {tipo: "sm_car", file, filas, creado};
@@ -198,10 +198,13 @@ function mesDeNombre(nombre) {
   return null; }
 function procesarCoberturas(id, pad) {
   const sm = id.tipo === "sm_cobaut", cia = sm ? "Segurometal" : "El Norte";
-  const periodo = mesDeNombre(id.file.name);
+  /* El Norte crudo (PolizasVig_AAAAMMDD…): el mes sale de la fecha de la hoja, como la cartera vigente */
+  const fh = !sm && String(id.hoja || "").match(/(20\d{2})(\d{2})(\d{2})/);
+  const corte = fh ? `${fh[1]}-${fh[2]}-${fh[3]}` : null;
+  const periodo = corte ? mesDeCorte(corte).periodo : mesDeNombre(id.file.name);
   if (!periodo) throw new Error(`No encuentro el mes en el nombre “${id.file.name}” (tiene que decir el mes y el año, por ejemplo 10-2026 o 2026-10).`);
   const h = id.filas[0].map(x => String(x || "").trim().toUpperCase()), ix = n => h.indexOf(n);
-  const L = nuevoLote(cia, "coberturas", periodo); L.archivos.push(id.file.name);
+  const L = nuevoLote(cia, "coberturas", periodo); L.archivos.push(id.file.name); if (corte) L.fecha_corte = corte;
   const RAM = sm ? RAMAS_SM : RAMAS_EN, sinCob = new Set();
   if (sm) {
     const I = {pas: ix("PAS"), rama: ix("RAMA"), pol: ix("POLIZA"), t: ix("APELLIDO Y NOMBRE"), marca: ix("MARCA"), mod: ix("MODELO"), anio: ix("AÑO"), tipo: ix("TIPO"), cob: ix("COBERTURA")};
@@ -212,19 +215,28 @@ function procesarCoberturas(id, pad) {
       L.filas.push({codigo_productor: "SM:" + Math.round(ES.num(r[I.pas])), datos: {p, t: ES.titulo(r[I.t]), r: RAM[Math.round(ES.num(r[I.rama]))] || "Rama " + r[I.rama],
         v: [r[I.marca], r[I.mod]].filter(x => x && String(x).trim() !== "-").join(" ").trim(), a: Math.round(ES.num(r[I.anio])) || null, ti: String(r[I.tipo] || "").trim(), cb}}); }
   } else {
-    const I = {rama: ix("RAMA"), pol: ix("POLIZA"), supl: ix("SUPL."), t: ix("ASEGURADO"), cod: ix("COD.PROD."), marca: ix("MARCA"), mod: ix("MODELO"), sub: ix("SUBMODELO"), dom: ix("DOMINIO"), anio: ix("AÑO"), cob: ix("COBER."), sa: ix("SUMA ASEGURADA"), fin: ix("FIN VIGENCIA")};
-    const ult = {}; /* último suplemento de cada póliza: puede traer un aumento o una reducción de cobertura */
-    for (const r of id.filas.slice(1)) { if (!r || r[I.pol] == null || r[I.pol] === "") continue;
-      const k = r[I.rama] + "|" + r[I.pol], s = ES.num(r[I.supl]); if (!ult[k] || s > ult[k].s) ult[k] = {s, r}; }
+    /* las columnas cambian de un mes a otro: se buscan por nombre y se ignoran las que sobran */
+    const ixA = () => { let i = ix("AÑO"); if (i < 0) i = h.findIndex(x => /^A\S{0,8}$/.test(x) && x !== "AJUSTE" && !/^A\w+$/.test(x)); if (i < 0 && ix("COMP.") >= 0) i = ix("COMP.") + 1; return i; };
+    const I = {rama: ix("RAMA"), pol: ix("POLIZA"), supl: ix("SUPL."), t: ix("ASEGURADO") >= 0 ? ix("ASEGURADO") : ix("TOMADOR"), cod: ix("COD.PROD."), comp: ix("COMP."), marca: ix("MARCA"), mod: ix("MODELO"), sub: ix("SUBMODELO"), dom: ix("DOMINIO"), anio: ixA(), cob: ix("COBER."), sa: ix("SUMA ASEGURADA"), fin: ix("FIN VIGENCIA")};
+    const faltan = ["rama", "pol", "supl", "t", "cod", "cob"].filter(k => I[k] < 0);
+    if (faltan.length) throw new Error(`Al archivo “${id.file.name}” le faltan columnas: ${faltan.join(", ")}.`);
+    /* solo los productores de la Organización (los del padrón); el resto del reporte se descarta */
+    const nuestros = new Set(pad.filter(x => x.compania === "El Norte").map(x => String(x.codigo)));
+    const ult = {}; let ajenos = 0; /* último suplemento de cada vehículo: puede traer un aumento o una reducción de cobertura */
+    for (const r of id.filas.slice(1)) { if (!r || !(ES.num(r[I.pol]) > 0) || !(ES.num(r[I.rama]) > 0)) continue;
+      if (nuestros.size && !nuestros.has(String(Math.round(ES.num(r[I.cod]))))) { ajenos++; continue; }
+      const k = r[I.rama] + "|" + r[I.pol] + "|" + (I.comp >= 0 ? (r[I.comp] || 1) : 1), s = ES.num(r[I.supl]); if (!ult[k] || s > ult[k].s) ult[k] = {s, r}; }
+    L.ajenos = ajenos;
     for (const {r} of Object.values(ult)) {
       const cb = String(r[I.cob] ?? "").trim(); if (!COB.EN[cb]) sinCob.add(cb);
       L.filas.push({codigo_productor: "EN:" + Math.round(ES.num(r[I.cod])), datos: {p: String(Math.round(ES.num(r[I.pol]))), t: ES.titulo(String(r[I.t] || "").replace(/^\s*\d+\s*[-–]?\s*/, "")),
         r: RAM[Math.round(ES.num(r[I.rama]))] || "Rama " + r[I.rama], v: [r[I.marca], r[I.mod]].filter(x => x && String(x).trim() !== "-").join(" ").trim(), a: Math.round(ES.num(r[I.anio])) || null,
-        dom: String(r[I.dom] || "").trim(), cb, sa: ES.num(r[I.sa]) || null, h: ES.serial2iso(r[I.fin])}}); }
-    L.controles.push("De cada póliza se toma el último suplemento (puede traer un aumento o una reducción de cobertura).");
+        dom: String(r[I.dom] || "").trim(), cb, sa: ES.num(r[I.sa]) || null, h: I.fin >= 0 ? ES.serial2iso(r[I.fin]) : null}}); }
+    L.controles.push("De cada vehículo se toma el último suplemento (puede traer un aumento o una reducción de cobertura).");
   }
   if (sinCob.size) L.avisos.push(`Coberturas que no están en la tabla (se muestran con el código, sin sugerencia): ${[...sinCob].filter(Boolean).join(", ") || "vacías"}.`);
-  L.controles.push(`Mes tomado del nombre del archivo · ${ES.n(L.filas.length)} vehículos.`);
+  if (L.ajenos) L.controles.push(`Se descartaron ${ES.n(L.ajenos)} filas de productores que no están en el padrón de la Organización.`);
+  L.controles.push(corte ? `Mes tomado de la fecha del reporte (${corte.split("-").reverse().join("/")}) · ${ES.n(L.filas.length)} vehículos.` : `Mes tomado del nombre del archivo · ${ES.n(L.filas.length)} vehículos.`);
   return cerrarLote(L, pad);
 }
 
@@ -549,7 +561,7 @@ function vSubir(v) {
       <li><b>El Norte · cartera vigente</b> (PolizasVigentes)</li>
       <li><b>Segurometal · cobranza</b> (cobconv .csv)</li>
       <li><b>El Norte · cobranza</b> (DetalleDeComisiones, uno por productor: soltalos todos juntos)</li>
-      <li><b>Coberturas automotor y motos</b> (Segurometal: MM-AAAA_Automotor · El Norte: AAAA-MM). El mes sale del nombre del archivo.</li>
+      <li><b>Coberturas automotor y motos</b> (Segurometal: MM-AAAA_Automotor, el mes sale del nombre · El Norte: el reporte crudo de pólizas vigentes de autos y de motos, soltalos juntos; el mes sale de la fecha del reporte y se quedan solo los productores del padrón).</li>
       <li><b>Meses anteriores</b> (Cartera_Consolidada_MM-AAAA del tablero anterior). Se pueden soltar varios juntos.</li></ul>
       <p class="note">Antes de publicar vas a ver los controles: totales al centavo, pólizas, asegurados, organizadores y los avisos de datos faltantes. Si ya había un corte del mismo mes, el nuevo lo reemplaza.</p>
     </div>
@@ -647,6 +659,18 @@ async function recibir(files) {
     }
     const ya = reps.find(r => r.compania === L.compania && r.tipo === L.tipo && r.periodo.slice(0, 10) === L.periodo);
     if (ya) L.avisos.push(`Ya hay un reporte publicado de ${ES.mesTxt(L.periodo)}: al publicar, este lo reemplaza.`);
+  }
+  /* autos y motos de El Norte vienen en archivos separados: si llegan juntos, se suman en un solo reporte */
+  for (let i = 0; i < nuevos.length; i++) for (let j = nuevos.length - 1; j > i; j--) {
+    const a = nuevos[i], b = nuevos[j];
+    if (a.tipo === "coberturas" && a.compania === b.compania && a.tipo === b.tipo && a.periodo === b.periodo) {
+      a.filas.push(...b.filas); a.archivos.push(...b.archivos); a.avisos.push(...b.avisos.filter(x => !a.avisos.includes(x)));
+      a.ajenos = (a.ajenos || 0) + (b.ajenos || 0);
+      a.controles = [...new Set([...a.controles, ...b.controles].filter(x => !/vehículos\.$/.test(x) && !/^Se descartaron/.test(x)))];
+      if (a.ajenos) a.controles.push(`Se descartaron ${ES.n(a.ajenos)} filas de productores que no están en el padrón de la Organización.`);
+      if (b.fecha_corte && (!a.fecha_corte || b.fecha_corte > a.fecha_corte)) a.fecha_corte = b.fecha_corte;
+      nuevos.splice(j, 1); a.resumen = {}; a.avisos = a.avisos.filter(x => !/no están en el padrón/.test(x)); cerrarLote(a, PADRON);
+      a.controles.push(`Se juntaron ${a.archivos.length} archivos (${a.archivos.join(", ")}) · ${ES.n(a.filas.length)} vehículos.`); }
   }
   /* reemplaza lotes del mismo mes en la lista pendiente */
   for (const L of nuevos) { LOTES = LOTES.filter(x => !(x.compania === L.compania && x.tipo === L.tipo && x.periodo === L.periodo)); LOTES.push(L); }
