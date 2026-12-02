@@ -941,12 +941,12 @@ function tablaConBusca(tabEl, id, cols, L, nombre, extra, opts) {
   let t; box.querySelector("input").oninput = e => { EST.opoQ = e.target.value; clearTimeout(t); t = setTimeout(() => { if (EST.ord[id]) EST.ord[id].p = 0; pintar(); }, 250); };
   pintar(); return () => F;
 }
-/* ---------- seguimiento de Oportunidades: Sin contactar / Cotizado / Aceptó / No interesado / No contactar ----------
+/* ---------- seguimiento de Oportunidades: Sin contactar / Cotizado / Aceptó / Realizado / No interesado / No contactar ----------
    Se guarda por tipo + clave (no por póliza: Segurometal renumera al renovar). El estado no vence. */
-const OPO_EST = ["Sin contactar", "Contactado", "Cotizado", "Aceptó", "No interesado", "No contactar"];
-const OPO_CLS = {"Sin contactar": "nada", "Contactado": "azul", "Cotizado": "warn", "Aceptó": "ok", "No interesado": "gris", "No contactar": "rojo"};
+const OPO_EST = ["Sin contactar", "Contactado", "Cotizado", "Aceptó", "Realizado", "No interesado", "No contactar"];
+const OPO_CLS = {"Sin contactar": "nada", "Contactado": "azul", "Cotizado": "warn", "Aceptó": "ok", "Realizado": "hecho", "No interesado": "gris", "No contactar": "rojo"};
 const OPO_TIT = {cruzada: "Venta cruzada", mejorar: "Mejorar cobertura", bajas: "Bajas"};
-const OPO_A_RES = {"Aceptó": "Vendido", "No interesado": "Sin interés", "No contactar": "No contactar"};
+const OPO_A_RES = {"Aceptó": "Vendido", "Realizado": "Vendido", "No interesado": "Sin interés", "No contactar": "No contactar"};
 const MEMO = {};
 const opoK = (tipo, clave) => tipo + "|" + clave;
 DATA.opoEstados = async function () {
@@ -1095,7 +1095,7 @@ const mejClave = r => { const d = r.datos, dom = String(d.dom || "").replace(/\s
 /* aviso de oportunidad por asegurado (Detalle cartera y Buscar asegurado):
    venta cruzada = tiene pólizas de un solo tipo · mejora de cobertura = algún auto/moto que puede pasar a una cobertura mejor.
    No se marca lo que ya quedó como Aceptó, No interesado o No contactar. */
-const OPO_FIN = new Set(["Aceptó", "No interesado", "No contactar"]);
+const OPO_FIN = new Set(["Aceptó", "Realizado", "No interesado", "No contactar"]);
 async function opoMarcas(per, det) {
   EST.marcas = EST.marcas || {}; if (EST.marcas[per]) return EST.marcas[per];
   await opoCargar();
