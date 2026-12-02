@@ -575,11 +575,11 @@ async function pintarEstado() {
   if (!EST_MES || !meses.includes(EST_MES)) EST_MES = ant;
   const fec = x => x ? String(x).slice(0, 10).split("-").reverse().join("/") : "";
   const CIAS = ["Segurometal", "El Norte"], corto = {Segurometal: "Segurometal", "El Norte": "El Norte"};
-  const fila = (nombre, est, detalle) => { const ok = est.filter(x => x.ok).length;
-    const ic = ok === est.length ? "✅" : ok ? "🟡" : "⭕";
-    return `<div class="uest"><span class="uest-ic">${ic}</span><b>${nombre}</b><span class="uest-cias">${est.map(x => `<span class="uchip ${x.ok ? "ok" : "no"}">${x.ok ? "✓" : "✗ falta"} ${esc(corto[x.c])}${x.extra ? ` <small>${x.extra}</small>` : ""}</span>`).join("")}</span>${detalle ? `<span class="note">${detalle}</span>` : ""}</div>`; };
+  const fila = (nombre, est, detalle) => { const ok = est.filter(x => x.ok && !x.par).length;
+    const ic = ok === est.length ? "✅" : est.some(x => x.ok) ? "🟡" : "⭕";
+    return `<div class="uest"><span class="uest-ic">${ic}</span><b>${nombre}</b><span class="uest-cias">${est.map(x => `<span class="uchip ${x.par ? "par" : x.ok ? "ok" : "no"}" ${x.par ? 'title="Reporte parcial: falta completar el mes"' : ""}>${x.par ? "◐" : x.ok ? "✓" : "✗ falta"} ${esc(corto[x.c])}${x.par ? " · PARCIAL" : x.extra ? ` <small>${x.extra}</small>` : ""}</span>`).join("")}</span>${detalle ? `<span class="note">${detalle}</span>` : ""}</div>`; };
   const delMes = tipo => CIAS.map(c => { const r = reps.find(x => x.tipo === tipo && x.compania === c && per(x) === EST_MES);
-    return {c, ok: !!r, extra: r ? (r.parcial ? "parcial" : r.fecha_corte ? "corte " + fec(r.fecha_corte) : "") : ""}; });
+    return {c, ok: !!r, par: !!(r && r.parcial), extra: r && r.fecha_corte ? "corte " + fec(r.fecha_corte) : ""}; });
   const deuda = CIAS.map(c => { const r = reps.filter(x => x.tipo === "deuda" && x.compania === c).sort((a, b) => String(b.fecha_corte || b.creado).localeCompare(String(a.fecha_corte || a.creado)))[0];
     return {c, ok: !!r, extra: r ? "corte " + fec(r.fecha_corte || r.creado) : ""}; });
   const padF = pad.map(p => p.actualizado).filter(Boolean).sort().pop();
