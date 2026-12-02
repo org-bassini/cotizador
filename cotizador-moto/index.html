@@ -764,13 +764,37 @@ const adisHTML=c=>{const l=separar(c).lista;if(!l.length)return"";const oc=c.ocu
 /* separa lo que cubre (lista con tilde) de los adicionales (chips) */
 const EXTRA=/granizo|parabrisa|luneta|cerradura|vidrio|cristal|gr[uú]a|\bsos\b/i;
 const ORDEN=["Granizo","Parabrisa y Luneta","Cerradura","Vidrios Laterales","Grúa"];
+/* límites de los adicionales según compañía y cobertura (folletos Segurometal oct-2026 y El Norte) */
+const LIM_ADI={
+  segurometal:{C2:{"Vidrios Laterales y Cerradura":"hasta $90.000"},
+    C3:{"Parabrisa y Luneta":"hasta $180.000","Vidrios Laterales y Cerradura":"hasta $90.000"},
+    C8:{"Parabrisa y Luneta":"hasta $350.000","Vidrios Laterales y Cerradura":"hasta $200.000","Granizo":"hasta $500.000"},
+    C9:{"*":"hasta la suma asegurada"}},
+  elnorte:{B2:{"Granizo":"40%"},C:{"*":"sin límite"},D:{"*":"sin límite"},
+    C1:{"Vidrios Laterales":"10%","Parabrisa y Luneta":"15%","Cerradura":"5%","Granizo":"40%"}}};
+function limAdi(c){const t=(LIM_ADI[c.cia||S.compania]||{})[String(c.codigo||"").toUpperCase().trim()];if(!t)return null;
+  const sa=num(S.suma),fmt=v=>/%$/.test(v)?(sa?`hasta $${pesos(Math.round(sa*parseFloat(v)/100))}`:`hasta ${v} de la suma asegurada`):v;
+  const o={};for(const k of ["Granizo","Parabrisa y Luneta","Vidrios Laterales y Cerradura","Cerradura","Vidrios Laterales"])if(t[k]||t["*"])o[k]=fmt(t[k]||t["*"]);
+  if(t["*"])delete o["Vidrios Laterales y Cerradura"];return o}
 function separar(c){
   const it=[],ch=[];let grua="";
   for(const t of [...lines(c.items),...lista(c.adicionales)]){
     if(/transportad/i.test(t))continue;
     if(!EXTRA.test(t)){if(lines(c.items).includes(t))it.push(t);else ch.push(t);continue}
     const lm=(t.match(/hasta\s+(la suma asegurada|\$\s*[\d.]+)/i)||[])[1];
-    const lim=lm&&!/suma/i.test(lm)?` (hasta ${lm.replace(/\$\s*/,"$")})`:"";
+    let lim=lm&&!/suma/i.test(lm)?` (hasta ${lm.replace(/\$\s*/,"$")})`:"";
+    /* escrito a mano con un límite que no reconozco (40% SA, sin límite, techo…): se respeta tal cual */
+    if(!lm&&(/\d|%|\bsa\b|suma|l[ií]mite|techo/i.test(t))&&!/gr[uú]a|\bsos\b/i.test(t)){if(lines(c.items).includes(t))it.push(t);else ch.push(t.charAt(0).toUpperCase()+t.slice(1));continue}
+    /* sin límite escrito: se completa con el de la compañía y la cobertura (tabla LIM_ADI) */
+    const LA=!lim&&limAdi(c);
+    if(LA){const v=k=>LA[k]?` (${LA[k]})`:"";
+      if(/granizo/i.test(t))ch.push("Granizo"+v("Granizo"));
+      if(/parabrisa|luneta/i.test(t))ch.push("Parabrisa y Luneta"+v("Parabrisa y Luneta"));
+      const ce=/cerradura/i.test(t),vi=/vidrio|cristal/i.test(t);
+      if((ce||vi)&&LA["Vidrios Laterales y Cerradura"])ch.push("Vidrios Laterales y Cerradura"+v("Vidrios Laterales y Cerradura"));
+      else{if(ce)ch.push("Cerradura"+v("Cerradura"));if(vi)ch.push("Vidrios Laterales"+v("Vidrios Laterales"))}
+      if(/gr[uú]a/i.test(t))grua=grua||"si";const km0=t.match(/\bsos\b\s*(\d+)\s*km/i);if(km0)grua=km0[1];
+      continue}
     if(/granizo/i.test(t))ch.push("Granizo"+lim);
     if(/parabrisa|luneta/i.test(t))ch.push("Parabrisa y Luneta"+lim);
     if(lim&&/cerradura/i.test(t)&&/vidrio|cristal/i.test(t))ch.push("Vidrios Laterales y Cerradura"+lim);
