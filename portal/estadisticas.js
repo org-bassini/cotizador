@@ -477,7 +477,8 @@ const DATA = {
     const {data, error} = await sb.from("padron").select("*"); if (error) throw error; return data;
   },
   async guardarPadron(rows) {
-    if (DEMO) { MEM.padron = rows; return; }
+    const ahora = new Date().toISOString();
+    if (DEMO) { MEM.padron = rows.map(r => Object.assign({actualizado: ahora}, r)); return; }
     let r = await sb.from("padron").delete().neq("codigo", -1); if (r.error) throw r.error;
     for (let i = 0; i < rows.length; i += 500) { r = await sb.from("padron").insert(rows.slice(i, i + 500)); if (r.error) throw r.error; }
   },
@@ -533,6 +534,7 @@ const errBase = e => /reportes_tipo_check/i.test(e.message || "") ? "Falta habil
 let LOTES = [], PADRON = null;
 function vSubir(v) {
   v.innerHTML = `<h2 class="t">Subir reportes</h2><p class="st">Soltá los archivos tal cual salen del sistema de cada compañía, con el nombre que tengan. El portal reconoce cada uno por su contenido.</p>
+  <div class="card" id="uEstado" style="margin-bottom:16px"><p class="note">Cargando…</p></div>
   <div class="grid g2" style="align-items:start">
     <div class="card">
       <div class="drop" id="uDrop"><div class="ic" style="margin:0 auto 10px">${svg("subir")}</div>
@@ -561,13 +563,47 @@ function vSubir(v) {
   inp.onchange = () => { recibir([...inp.files]); inp.value = ""; };
   pintarPadron(); pintarPublicados(); if (LOTES.length) pintarLotes();
 }
+/* checklist del mes: qué reporte está subido de cada compañía */
+let EST_MES = "";
+async function pintarEstado() {
+  const box = $("#uEstado"); if (!box) return;
+  let reps, pad; try { [reps, pad] = await Promise.all([DATA.reportes(), DATA.padron().catch(() => [])]); } catch (e) { box.innerHTML = `<div class="msg err">${esc(errBase(e))}</div>`; return; }
+  const per = r => String(r.periodo).slice(0, 7);
+  const meses = [...new Set(reps.filter(r => r.tipo !== "deuda").map(per))].sort().reverse();
+  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); const ant = d.toISOString().slice(0, 7); /* mes anterior: el que se sube a principio de mes */
+  if (!meses.includes(ant)) meses.unshift(ant); meses.sort().reverse();
+  if (!EST_MES || !meses.includes(EST_MES)) EST_MES = ant;
+  const fec = x => x ? String(x).slice(0, 10).split("-").reverse().join("/") : "";
+  const CIAS = ["Segurometal", "El Norte"], corto = {Segurometal: "Segurometal", "El Norte": "El Norte"};
+  const fila = (nombre, est, detalle) => { const ok = est.filter(x => x.ok).length;
+    const ic = ok === est.length ? "✅" : ok ? "🟡" : "⭕";
+    return `<div class="uest"><span class="uest-ic">${ic}</span><b>${nombre}</b><span class="uest-cias">${est.map(x => `<span class="uchip ${x.ok ? "ok" : "no"}">${x.ok ? "✓" : "✗ falta"} ${esc(corto[x.c])}${x.extra ? ` <small>${x.extra}</small>` : ""}</span>`).join("")}</span>${detalle ? `<span class="note">${detalle}</span>` : ""}</div>`; };
+  const delMes = tipo => CIAS.map(c => { const r = reps.find(x => x.tipo === tipo && x.compania === c && per(x) === EST_MES);
+    return {c, ok: !!r, extra: r ? (r.parcial ? "parcial" : r.fecha_corte ? "corte " + fec(r.fecha_corte) : "") : ""}; });
+  const deuda = CIAS.map(c => { const r = reps.filter(x => x.tipo === "deuda" && x.compania === c).sort((a, b) => String(b.fecha_corte || b.creado).localeCompare(String(a.fecha_corte || a.creado)))[0];
+    return {c, ok: !!r, extra: r ? "corte " + fec(r.fecha_corte || r.creado) : ""}; });
+  const padF = pad.map(p => p.actualizado).filter(Boolean).sort().pop();
+  const padTxt = !pad.length ? "" : padF ? "Actualizado el " + new Date(padF).toLocaleDateString("es-AR", {day: "2-digit", month: "2-digit", year: "2-digit"}) : `${pad.length} códigos cargados`;
+  box.innerHTML = `<div class="sec-h" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0">Reportes del mes</h3>
+      <label class="note" style="display:flex;gap:8px;align-items:center">Mes<select class="i" id="uMes" style="min-width:170px">${meses.map(m => `<option value="${m}"${m === EST_MES ? " selected" : ""}>${ES.mesTxt(m + "-01")}</option>`).join("")}</select></label></div>
+    <div class="uest-l">
+      ${fila("Pólizas vigentes", delMes("cartera"))}
+      ${fila("Cobranza", delMes("cobranza"))}
+      ${fila("Detalle cartera automotor", delMes("coberturas"))}
+      ${fila("Deuda", deuda, "La última que subiste, de cualquier mes")}
+      <div class="uest"><span class="uest-ic">${pad.length ? "✅" : "⭕"}</span><b>Padrón de productores</b><span class="uest-cias">${pad.length ? `<span class="uchip ok">✓ ${esc(padTxt)}</span>` : '<span class="uchip no">✗ Falta subirlo</span>'}</span></div>
+    </div>`;
+  $("#uMes").onchange = e => { EST_MES = e.target.value; pintarEstado(); };
+}
 async function pintarPadron() {
   try { PADRON = await DATA.padron(); } catch (e) { PADRON = []; $("#uPad").innerHTML = `<div class="msg err">${esc(errBase(e))}</div>`; return; }
   const sm = PADRON.filter(p => p.compania === "Segurometal").length, en = PADRON.length - sm;
   $("#uPad").innerHTML = PADRON.length ? `Padrón cargado: <b>${PADRON.length} códigos</b> (${sm} Segurometal, ${en} El Norte) · ${new Set(PADRON.map(p => p.organizador)).size} organizadores.`
     : `<div class="msg err" style="margin:0">Todavía no hay padrón cargado. Soltá primero el archivo Padron_productores.</div>`;
+  pintarEstado();
 }
 async function pintarPublicados() {
+  pintarEstado();
   let reps; try { reps = await DATA.reportes(); } catch (e) { $("#uPub").innerHTML = `<div class="msg err">${esc(errBase(e))}</div>`; return; }
   if (!reps.length) { $("#uPub").innerHTML = `<p class="note">Todavía no se publicó ningún reporte.</p>`; return; }
   $("#uPub").innerHTML = `<table><tr><th>Mes</th><th>Compañía</th><th>Tipo</th><th>Corte</th><th style="text-align:right">Pólizas</th><th style="text-align:right">Total</th><th></th></tr>
