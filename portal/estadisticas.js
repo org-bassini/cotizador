@@ -648,18 +648,6 @@ async function recibir(files) {
     for (const id of otros.filter(i => i.tipo === "en_deuda")) nuevos.push(procesarENdeuda(id, PADRON));
     const enc = otros.filter(i => i.tipo === "en_cob"); if (enc.length) nuevos.push(...procesarENcobranza(enc, PADRON));
   } catch (e) { console.error(e); out.innerHTML = `<div class="msg err">No pude procesar un archivo: ${esc(e.message)}</div>`; return; }
-  /* comparación con el mes anterior publicado */
-  let reps = []; try { reps = await DATA.reportes(); } catch (e) {}
-  for (const L of nuevos) {
-    const ant = reps.filter(r => r.compania === L.compania && r.tipo === L.tipo && r.periodo.slice(0, 10) < L.periodo).sort((a, b) => b.periodo.localeCompare(a.periodo))[0];
-    if (L.tipo === "deuda") { const ya = reps.find(r => r.compania === L.compania && r.tipo === "deuda"); if (ya) L.avisos.push(`Al publicar, reemplaza la deuda de ${L.compania} del ${per10(ya.periodo).split("-").reverse().join("/")}.`); continue; }
-    if (ant && ant.resumen) {
-      const mon = L.tipo === "cobranza" || (L.tipo === "cartera" && L.compania === "Segurometal"), a = mon ? ant.resumen.total : ant.resumen.polizas, b = mon ? L.resumen.total : L.resumen.polizas;
-      if (a && Math.abs(b / a - 1) > 0.2) L.avisos.push(`Diferencia grande con ${ES.mesTxt(ant.periodo.slice(0, 10))}: ${mon ? ES.pesos(a) + " → " + ES.pesos(b) : ES.n(a) + " → " + ES.n(b) + " pólizas"} (${b > a ? "+" : ""}${Math.round((b / a - 1) * 100)}%). Revisá si es un corte parcial, un archivo duplicado o una liquidación faltante.`);
-    }
-    const ya = reps.find(r => r.compania === L.compania && r.tipo === L.tipo && r.periodo.slice(0, 10) === L.periodo);
-    if (ya) L.avisos.push(`Ya hay un reporte publicado de ${ES.mesTxt(L.periodo)}: al publicar, este lo reemplaza.`);
-  }
   /* autos y motos de El Norte vienen en archivos separados: si llegan juntos, se suman en un solo reporte */
   for (let i = 0; i < nuevos.length; i++) for (let j = nuevos.length - 1; j > i; j--) {
     const a = nuevos[i], b = nuevos[j];
@@ -671,6 +659,18 @@ async function recibir(files) {
       if (b.fecha_corte && (!a.fecha_corte || b.fecha_corte > a.fecha_corte)) a.fecha_corte = b.fecha_corte;
       nuevos.splice(j, 1); a.resumen = {}; a.avisos = a.avisos.filter(x => !/no están en el padrón/.test(x)); cerrarLote(a, PADRON);
       a.controles.push(`Se juntaron ${a.archivos.length} archivos (${a.archivos.join(", ")}) · ${ES.n(a.filas.length)} vehículos.`); }
+  }
+  /* comparación con el mes anterior publicado */
+  let reps = []; try { reps = await DATA.reportes(); } catch (e) {}
+  for (const L of nuevos) {
+    const ant = reps.filter(r => r.compania === L.compania && r.tipo === L.tipo && r.periodo.slice(0, 10) < L.periodo).sort((a, b) => b.periodo.localeCompare(a.periodo))[0];
+    if (L.tipo === "deuda") { const ya = reps.find(r => r.compania === L.compania && r.tipo === "deuda"); if (ya) L.avisos.push(`Al publicar, reemplaza la deuda de ${L.compania} del ${per10(ya.periodo).split("-").reverse().join("/")}.`); continue; }
+    if (ant && ant.resumen) {
+      const mon = L.tipo === "cobranza" || (L.tipo === "cartera" && L.compania === "Segurometal"), a = mon ? ant.resumen.total : ant.resumen.polizas, b = mon ? L.resumen.total : L.resumen.polizas;
+      if (a && Math.abs(b / a - 1) > 0.2) L.avisos.push(`Diferencia grande con ${ES.mesTxt(ant.periodo.slice(0, 10))}: ${mon ? ES.pesos(a) + " → " + ES.pesos(b) : ES.n(a) + " → " + ES.n(b) + " pólizas"} (${b > a ? "+" : ""}${Math.round((b / a - 1) * 100)}%). ${L.tipo === "coberturas" && L.compania === "El Norte" && L.archivos.length < 2 ? "¿Falta el archivo de autos o el de motos? Soltalos juntos." : "Revisá si es un corte parcial, un archivo duplicado o una liquidación faltante."}`);
+    }
+    const ya = reps.find(r => r.compania === L.compania && r.tipo === L.tipo && r.periodo.slice(0, 10) === L.periodo);
+    if (ya) L.avisos.push(`Ya hay un reporte publicado de ${ES.mesTxt(L.periodo)}: al publicar, este lo reemplaza.`);
   }
   /* reemplaza lotes del mismo mes en la lista pendiente */
   for (const L of nuevos) { LOTES = LOTES.filter(x => !(x.compania === L.compania && x.tipo === L.tipo && x.periodo === L.periodo)); LOTES.push(L); }
