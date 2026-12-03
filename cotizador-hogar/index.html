@@ -199,7 +199,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--rojo);outline-of
       <div class="drop" id="drop" tabindex="0" role="button" aria-label="Cargar PDF de Combinado Familiar">
         <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 18v-6"/><path d="M9.5 14.5 12 12l2.5 2.5"/></svg>
         <div class="t">Soltá acá el PDF de Combinado Familiar</div>
-        <div class="s">Segurometal · o hacé clic para elegirlo</div>
+        <div class="s">Segurometal o El Norte · o hacé clic para elegirlo</div>
         <input type="file" id="pdfFile" accept="application/pdf,.pdf">
       </div>
       <div class="status" id="status" hidden></div>
@@ -390,7 +390,53 @@ async function lineasPDF(buf){
   return out;
 }
 const SECCIONES=new Set(Object.keys(SEC_N));
+/* ---- El Norte: "Riesgos | Coberturas | Sumas Aseguradas", adicionales sin/con costo y aclaraciones al pie ---- */
+const SEC_EN={"ROBO Y/O HURTO":"ROBO","ELECTRO HOGAR":"SEGURO TÉCNICO","RESPONSABILIDAD CIVIL HECHOS":"RESPONSABILIDAD CIVIL","RESPONSABILIDAD CIVIL":"RESPONSABILIDAD CIVIL"};
+const NOM_EN=[[/^INCENDIO EDIFICIO/,"Incendio del edificio"],[/^INCENDIO CONTENIDO/,"Incendio del contenido"],[/^ROBO Y\/O HURTO MOBILIARIO/,"Robo y/o hurto del contenido"],
+  [/^ELECTROHOGAR/,"Electrohogar (daños a electrodomésticos)"],[/^CRISTALES/,"Rotura de cristales"],[/^RC HECHOS PRIVADOS/,"Responsabilidad civil por hechos privados"]];
+function parseHogarEN(L){
+  const todo=L.map(l=>l.all).join("\n"),d={compania:"elnorte",condiciones:[],coberturas:[]};
+  const campo=re=>{const l=L.find(x=>re.test(x.all));return l?l.all.replace(re,"").trim():""};
+  const fISO=s=>{const m=String(s).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);return m?`${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`:""};
+  d.nro=(campo(/^Número\s*/i).match(/[\d.]+/)||[""])[0];
+  d.desde=fISO(campo(/^Fecha de inicio\s*/i));d.hasta=fISO(campo(/^Fecha de fin\s*/i));
+  const fc=fISO(campo(/^Fecha cotización\s*/i)),vd=+((campo(/^Validez\s*/i).match(/\((\d+)\)/)||[])[1]||0);if(fc){d.fecha=fc;if(vd)d.validez=sumarDias(fc,vd)}
+  const nom=(L.find(x=>/\bNombre\b/.test(x.all))||{all:""}).all.replace(/.*\bNombre\b/,"").trim();if(nom)d.asegurado=nom;
+  const loc=(todo.match(/Localidad\s+\(\d+\)\s*([^\n|]+?)(?:\s+Construcción|\n|$)/i)||[])[1];if(loc)d.ubicacion=oracion(loc).replace(/\b(\w)/g,c=>c.toUpperCase()).replace(/ De | Del /g,s=>s.toLowerCase());
+  const pc=todo.match(/PREMIO CONTADO\s*\$\s*([\d.,]+)/i),pf=todo.match(/PREMIO FINANCIADO\s*\$\s*([\d.,]+)/i),cu=todo.match(/(\d+)\s*CUOTAS DE\s*\$\s*([\d.,]+)/i);
+  if(pc)d.contado=String(num(pc[1]));if(pf)d.premio=String(num(pf[1]));if(cu){d.cuotas=cu[1];d.cuota=String(num(cu[2]))}
+  /* coberturas */
+  const i0=L.findIndex(l=>/^Riesgos/i.test(l.t)&&/Sumas Aseguradas/i.test(l.all)),i1=L.findIndex((l,i)=>i>i0&&/^PREMIO/i.test(l.all));
+  let ult=null,adi="",pie=[];const cierraAdi=()=>{if(ult&&adi){ult.ad.push(adi.trim())}adi=""};
+  for(const l of L.slice(i0+1,i1<0?undefined:i1)){
+    const t=l.t;
+    if(l.amts.length){cierraAdi();const m=t.match(/^(.*?)\s+(\d+)\s*-\s*(.+)$/);if(!m)continue;
+      ult={sec:m[1].trim(),raw:m[3].trim(),suma:l.amts[l.amts.length-1],ad:[]};d.coberturas.push(ult);continue}
+    if(/^•\s*Adicionales/i.test(t)){cierraAdi();adi=t.replace(/^•\s*/,"");continue}
+    if(/^-\s*[^:]{3,80}:/.test(t)){cierraAdi();pie.push(t.replace(/^-\s*/,""));continue}
+    if(adi){adi+=" "+t;continue}
+    if(pie.length){pie[pie.length-1]+=" "+t}
+  }
+  cierraAdi();
+  const limpia=s=>s.replace(/\b\d+\s*-\s*/g,"").replace(/\s*\|\s*/g,", ").replace(/\s+/g," ").trim();
+  d.coberturas=d.coberturas.filter(c=>c.suma>0).map(c=>{
+    let raw=c.raw,mod="";const mm=raw.match(/\s*\(a\s*(1°|1er|primer)\s*riesgo absoluto\)/i);if(mm){mod="A primer riesgo absoluto";raw=raw.replace(mm[0],"")}
+    if(/\(a prorrata\)/i.test(raw)){mod="A prorrata";raw=raw.replace(/\s*\(a prorrata\)/i,"")}
+    const U=raw.toUpperCase(),n=NOM_EN.find(([re])=>re.test(U));
+    const notas=c.ad.map(a=>{const m=a.match(/^Adicionales (sin|con) costo:\s*(.*)$/i);if(!m)return limpia(a);
+      return (/sin/i.test(m[1])?"Incluye sin costo: ":"Incluye (con costo, ya sumado al precio): ")+limpia(m[2])});
+    /* aclaración al pie de esa cobertura (las de incendio son las cláusulas generales, se omiten) */
+    const ac=pie.find(p=>p.toLowerCase().startsWith(c.raw.toLowerCase()+":"));if(ac&&!/^incendio/i.test(c.raw))notas.push((ac.slice(c.raw.length+1).trim().replace(/\s+/g," ").match(/^.*?\.(?=\s|$)/)||[ac.slice(c.raw.length+1).trim()])[0]);
+    return cob({seccion:SEC_EN[c.sec.toUpperCase()]||secLinda(c.sec),nombre:n?n[1]:oracion(raw),modalidad:mod,detalle:notas.join("\n"),suma:String(Math.round(c.suma))})});
+  if(d.desde&&d.hasta){const meses=Math.round((new Date(d.hasta)-new Date(d.desde))/864e5/30.4);
+    d.condiciones.push(`Vigencia ${vigTxt(meses)} del ${fmt(d.desde)} al ${fmt(d.hasta)}${d.cuotas?`: pagás ${d.cuotas} cuotas del mismo valor`:""}.`)}
+  if(/d[ée]bito autom[aá]tico[^.]*5%/i.test(todo))d.condiciones.push("Adhiriendo el pago a débito automático (tarjeta o CBU) tenés un 5% adicional de descuento.");
+  d.condiciones.push("El importe está sujeto a la condición fiscal del asegurado.");
+  return d;
+}
 function parseHogar(L){
+  const todo0=L.map(l=>l.all).join("\n");
+  if(/EL NORTE/i.test(todo0)&&/Riesgos/i.test(todo0)&&/Sumas Aseguradas/i.test(todo0))return parseHogarEN(L);
   const todo=L.map(l=>l.all).join("\n");
   if(!/SUMA ASEGURADA/i.test(todo)||!/COBERTURA/i.test(todo))throw new Error("No reconozco este PDF. Tiene que ser una cotización de Combinado Familiar / Hogar.");
   const d={compania:/EL NORTE/i.test(todo)&&!/SEGUROMETAL/i.test(todo)?"elnorte":"segurometal",condiciones:[],coberturas:[]};
