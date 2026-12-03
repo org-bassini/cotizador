@@ -423,10 +423,16 @@ function parseHogarEN(L){
     let raw=c.raw,mod="";const mm=raw.match(/\s*\(a\s*(1°|1er|primer)\s*riesgo absoluto\)/i);if(mm){mod="A primer riesgo absoluto";raw=raw.replace(mm[0],"")}
     if(/\(a prorrata\)/i.test(raw)){mod="A prorrata";raw=raw.replace(/\s*\(a prorrata\)/i,"")}
     const U=raw.toUpperCase(),n=NOM_EN.find(([re])=>re.test(U));
-    const notas=c.ad.map(a=>{const m=a.match(/^Adicionales (sin|con) costo:\s*(.*)$/i);if(!m)return limpia(a);
-      return (/sin/i.test(m[1])?"Incluye sin costo: ":"Incluye (con costo, ya sumado al precio): ")+limpia(m[2])});
-    /* aclaración al pie de esa cobertura (las de incendio son las cláusulas generales, se omiten) */
-    const ac=pie.find(p=>p.toLowerCase().startsWith(c.raw.toLowerCase()+":"));if(ac&&!/^incendio/i.test(c.raw))notas.push((ac.slice(c.raw.length+1).trim().replace(/\s+/g," ").match(/^.*?\.(?=\s|$)/)||[ac.slice(c.raw.length+1).trim()])[0]);
+    /* mismo estilo que Segurometal: "Incluye …" con los nombres cortos, sin montos */
+    const CORTO=[[/limpieza|escombros/i,"retiro de escombros"],[/alojamiento|hospedaje/i,"alojamiento"],[/mudanza/i,"mudanza"],[/hurac|vendaval|tornado/i,"huracán y vendaval"],
+      [/rc linderos|linderos/i,"responsabilidad civil a linderos"],[/alimentos/i,"alimentos refrigerados"],[/per[ií]odo vacacional/i,"período de vacaciones"],[/dinero/i,"dinero en efectivo"],[/baulera/i,"bauleras"]];
+    const nombres=[...new Set(c.ad.flatMap(a=>(a.match(/^Adicionales (?:sin|con) costo:\s*(.*)$/i)||[,a])[1].split("|")).map(x=>{x=x.replace(/^\s*\d+\s*-\s*/,"").replace(/\s*\(\$[\d.,]+\)\s*$/,"").trim();
+      const k=CORTO.find(([re])=>re.test(x));return k?k[1]:x.charAt(0).toLowerCase()+x.slice(1)}).filter(Boolean))];
+    const y=l=>l.length>1?l.slice(0,-1).join(", ")+" y "+l[l.length-1]:l[0];
+    const notas=nombres.length?["Incluye "+y(nombres)]:[];
+    /* aclaración al pie de esa cobertura, solo si es corta (las de incendio son las cláusulas generales) */
+    const ac=pie.find(p=>p.toLowerCase().startsWith(c.raw.toLowerCase()+":"));
+    if(ac&&!/^incendio/i.test(c.raw)){const t1=(ac.slice(c.raw.length+1).trim().replace(/\s+/g," ").match(/^.*?\.(?=\s|$)/)||[""])[0];if(t1&&t1.length<=110)notas.push(t1.replace(/\.$/,"").replace(/^Se incluye los/,"Incluye los").replace(/^Incluyen/,"Incluye").replace(/ocasionados a la vivienda por robo o tentativa \(hasta el 15% de la SA de robo\)/,"a la vivienda por robo (hasta el 15% de la suma de robo)"))}
     return cob({seccion:SEC_EN[c.sec.toUpperCase()]||secLinda(c.sec),nombre:n?n[1]:oracion(raw),modalidad:mod,detalle:notas.join("\n"),suma:String(Math.round(c.suma))})});
   if(d.desde&&d.hasta){const meses=Math.round((new Date(d.hasta)-new Date(d.desde))/864e5/30.4);
     d.condiciones.push(`Vigencia ${vigTxt(meses)} del ${fmt(d.desde)} al ${fmt(d.hasta)}${d.cuotas?`: pagás ${d.cuotas} cuotas del mismo valor`:""}.`)}
