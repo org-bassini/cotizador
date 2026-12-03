@@ -1250,11 +1250,20 @@ async function pintarTab() {
       sub.innerHTML = `<div class="card mt"><div class="ph"><h3>Cartera · ${ES.mesTxt(per)}</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><label class="buscador" style="width:250px">${LUPA}<input class="i" id="eBuscar" placeholder="Buscar asegurado o póliza" value="${esc(EST.buscar)}"></label><button class="btn ghost" id="csvCar">⬇ Exportar CSV</button><button class="btn ghost" id="xlsCar">⬇ Excel</button></div></div>
         <p class="note" style="margin:0 0 8px">Tocá el título de una columna para ordenar.</p><div id="eTabla"></div></div>`;
       let L = [];
-      const pintar = () => { const q = EST.buscar.trim(); L = tablaOrden($("#eTabla"), "cartera", cols, car.filter(r => !q || coincide(r.datos.t, q) || String(r.datos.p).includes(q))); };
+      const filtra = r => { const q = EST.buscar.trim(); return !q || coincide(r.datos.t || "", q) || String(r.datos.p).includes(q); };
+      const pintar = () => { const q = EST.buscar.trim(), F = car.filter(filtra);
+        /* con una búsqueda: subtotal de lo que se ve */
+        const tot = F.reduce((a, r) => a + (r.datos.re || 0), 0);
+        const pie = q && F.length ? `<tr class="tot"><td colspan="${cols.length - 1}"><b>Subtotal · ${ES.n(F.length)} póliza${F.length === 1 ? "" : "s"}</b></td><td class="num"><b>${ES.pesos(tot)}</b></td></tr>` : "";
+        L = tablaOrden($("#eTabla"), "cartera", cols, F, {pie}); };
       pintar();
       $("#eBuscar").oninput = e => { EST.buscar = e.target.value; EST.ord.cartera && (EST.ord.cartera.p = 0); pintar(); };
-      $("#csvCar").onclick = () => csv(`cartera_${per.slice(0, 7)}.csv`, [cols.map(x => x.t), ...L.map(r => cols.map(x => x.t === "Vence" ? fCorta(r.datos.h) : x.v(r)))]);
-      $("#xlsCar").onclick = () => descargarExcel(per, car, cob);
+      const sufijo = () => { const q = EST.buscar.trim(); return q ? "_" + normTxt(q).replace(/[^a-z0-9]+/g, "-").slice(0, 30) : ""; };
+      $("#csvCar").onclick = () => { const F = car.filter(filtra);
+        csv(`cartera_${per.slice(0, 7)}${sufijo()}.csv`, [cols.map(x => x.t), ...F.map(r => cols.map(x => x.t === "Vence" ? fCorta(r.datos.h) : x.t === "Premio mensual" ? (r.datos.re ?? "") : x.v(r))),
+          ...(EST.buscar.trim() ? [[...cols.slice(0, -1).map((x, i) => i ? "" : "Subtotal"), F.reduce((a, r) => a + (r.datos.re || 0), 0)]] : [])]); };
+      /* si hay una búsqueda, se descarga solo lo que se ve */
+      $("#xlsCar").onclick = () => { const q = EST.buscar.trim(); descargarExcel(per, car.filter(filtra), q ? cob.filter(filtra) : cob, q); };
     }
     if (EST.sub === "buscar") pintarBuscar(sub, per, det);
   }
@@ -1420,7 +1429,7 @@ function pintarBuscar(sub, per, det) {
   $("#bNom").onkeydown = e => { if (e.key === "Enter") { clearTimeout(tBus); ir(); } };
 }
 const fCorta = d => { if (!d) return ""; const [y, m, dd] = d.split("-"); return `${dd}/${m}/${y.slice(2)}`; };
-function descargarExcel(per, car, cob) {
+function descargarExcel(per, car, cob, q) {
   const org = r => infoCod(r.codigo_productor);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(car.map(r => ({"Compañía": r.compania, "Organizador": org(r).organizador || "-", "Localidad": org(r).localidad || "", "Productor": org(r).productor || "", "Cód. productor": r.codigo_productor.split(":")[1],
@@ -1429,7 +1438,7 @@ function descargarExcel(per, car, cob) {
   const res = {}; const add = (r, k2, v) => { const k = r.compania + "|" + (org(r).organizador || "-"); const o = res[k] || (res[k] = {"Compañía": r.compania, "Organizador": org(r).organizador || "-", "Pólizas vigentes": 0, "Premio mensual": 0, "Cobrado": 0}); o[k2] += v; };
   for (const r of car) { add(r, "Pólizas vigentes", 1); add(r, "Premio mensual", r.datos.re || 0); } for (const r of cob) add(r, "Cobrado", r.datos.c || 0);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(Object.values(res).map(o => Object.assign(o, {"Cobrado": Math.round(o["Cobrado"] * 100) / 100})).sort((a, b) => a["Compañía"].localeCompare(b["Compañía"]) || b["Cobrado"] - a["Cobrado"])), "Resumen por organizador");
-  XLSX.writeFile(wb, `Cartera_${per.slice(0, 7)}.xlsx`);
+  XLSX.writeFile(wb, `Cartera_${per.slice(0, 7)}${q ? "_" + normTxt(q).replace(/[^a-z0-9]+/g, "-").slice(0, 30) : ""}.xlsx`);
 }
 
 /* =========================================================
