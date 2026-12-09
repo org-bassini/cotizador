@@ -327,6 +327,16 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--rojo);outline-of
 #prodBox{display:none!important}
 .enc-orig{display:flex;align-items:center;gap:8px;font-size:13px;margin:0 0 12px;cursor:pointer}.enc-orig span{color:var(--gris,#6E6266);font-weight:300}
 .p-header{position:relative;overflow:hidden}.p-header .wm{max-width:none;object-fit:contain}
+
+/* arreglo: lista en dos columnas reales (sin solaparse) y precio que no se sale de su columna */
+.p-cob{grid-template-columns:48mm minmax(0,1fr) minmax(40mm,max-content)}
+.p-cob.grupo{grid-template-columns:48mm minmax(0,1fr) minmax(58mm,max-content)}
+.p-cob ul.two{display:grid;grid-template-columns:repeat(2,auto);grid-auto-flow:column;justify-content:start;column-gap:4mm;columns:auto}
+.p-cob .grua{max-width:24mm}
+.p-cob{grid-template-columns:44mm minmax(0,1fr) minmax(38mm,max-content)}
+.p-cob li span{min-width:0;overflow-wrap:normal;word-break:normal}
+.p-cob .precio .monto{display:flex;align-items:baseline;justify-content:flex-end}
+.p-cob .precio .monto small{flex:none}
 </style>
 </head>
 <body>
@@ -821,12 +831,12 @@ function renderPage(){
     const tg=c.cia&&c.cia!==S.compania?`<div class="tagrow">${tag}${logo(c.cia,"cia-logo")}</div>`:tag;
     if(ops.length>1){
       const dest=ops.some(o=>o.destacar),it=itBase;
-      const ul=it.length?`<ul class="${it.length>3?"two":""}">${it.map(i=>`<li>${check(dest)}<span>${esc(i)}</span></li>`).join("")}</ul>`:"";
+      const ul=it.length?`<ul class="${it.length>3?"two":""}" ${it.length>3?`style="grid-template-rows:repeat(${Math.ceil(it.length/2)},auto)"`:""}>${it.map(i=>`<li>${check(dest)}<span>${esc(i)}</span></li>`).join("")}</ul>`:"";
       const op=ops.slice().sort((a,b)=>frN(b)-frN(a)).map(o=>`<div class="op${o.destacar?" sel":""}"><span>${frq(o).corto}</span><b>$ ${pesos(o.cuota)}</b></div>`).join("");
       return `<article class="p-cob grupo${dest?" dest":""}"><div class="izq">${tg}<div class="nombre">${esc(c.nombre)}</div><div class="nota">Elegí la franquicia: a mayor franquicia, menor cuota.</div>${dest?'<span class="reco">RECOMENDADA</span>':""}</div>
         <div class="mid"><div class="core">${ul}${gr}</div>${chips}</div><div class="precio opts"><div class="hd"><span>FRANQUICIA</span><span>${nc} CUOTAS DE</span></div>${op}</div></article>`}
     const dest=c.destacar,it=itBase;
-    const ul=it.length?`<ul class="${it.length>4?"two":""}">${it.map(i=>`<li>${check(dest)}<span>${esc(i)}</span></li>`).join("")}</ul>`:"";
+    const ul=it.length?`<ul class="${it.length>4?"two":""}" ${it.length>4?`style="grid-template-rows:repeat(${Math.ceil(it.length/2)},auto)"`:""}>${it.map(i=>`<li>${check(dest)}<span>${esc(i)}</span></li>`).join("")}</ul>`:"";
     const fr=frq(c)?`<div class="franq">${frq(c).largo}</div>`:"";
     const total=(num(c.cuota)||0)*nc, ahorro=num(c.contado)&&total?Math.round((1-num(c.contado)/total)*100):0;
     const cont=num(c.contado)?`<div class="per">o $ ${pesos(c.contado)} de contado</div>`:"";
