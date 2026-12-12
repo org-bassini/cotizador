@@ -45,9 +45,11 @@ Deno.serve(async (req) => {
         const u = data.users.find((x) => (x.email || "").toLowerCase() === email); if (u) id = u.id;
         if (data.users.length < 1000) break;
       }
+      let delPortal = false;
       if (id) {
+        // si ya usa el portal (productor u oficina), entra a la app con el mismo mail y la misma clave: no hace falta link
         const { data: pf } = await admin.from("perfiles").select("id").eq("id", id).maybeSingle();
-        if (pf) return json({ error: "Ese mail ya es de un usuario del portal (productor u oficina). Usá otro mail para el asegurado." }, 400);
+        delPortal = !!pf;
       } else {
         const r = await admin.auth.admin.createUser({ email, email_confirm: true, user_metadata: { tipo: "asegurado", nombre: b.nombre || "" } });
         if (r.error) throw r.error; id = r.data.user!.id;
@@ -55,12 +57,15 @@ Deno.serve(async (req) => {
       }
       const { error } = await admin.from("app_asegurados").upsert({ id, email, nombre: b.nombre || "", nombres: b.nombres, telefono: b.telefono || "", activo: true, creado_por: user.id });
       if (error) throw error;
+      if (delPortal) return json({ ok: true, id, mismaClave: true });
       return json({ ok: true, id, link: await link(email, b.redirectTo) });
     }
     if (b.accion === "link") {
       const { data: a } = await admin.from("app_asegurados").select("email").eq("id", b.id).single();
       if (!a) return json({ error: "No encuentro ese acceso." }, 404);
       await admin.from("app_asegurados").update({ activo: true }).eq("id", b.id);
+      const { data: pf } = await admin.from("perfiles").select("id").eq("id", b.id).maybeSingle();
+      if (pf) return json({ ok: true, mismaClave: true }); /* usuario del portal: entra con su clave de siempre */
       return json({ ok: true, link: await link(a.email, b.redirectTo) });
     }
     if (b.accion === "baja") {

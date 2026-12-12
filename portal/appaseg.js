@@ -50,6 +50,7 @@ async function pintarAppAseg() {
 }
 /* el link para crear la clave: copiar o mandarlo por WhatsApp */
 function mostrarLink(a, link) {
+  if (!link) return avisoCoti(`${esc(a.nombre)} ya usa el portal: entra a Mi Seguro (${esc(APP_URL)}) con el mismo mail y la misma clave.`, "ok");
   const txt = `Hola ${String(a.nombre || "").split(" ")[0]}! 👋 Ya podés ver todas tus pólizas, tus cuotas y tus siniestros en la app de Organización Bassini.\n\nEntrá a este link para crear tu clave (vale por 24 horas):\n${link}\n\nDespués entrás siempre desde ${APP_URL} con tu mail (${a.email}) y tu clave. Te recomendamos agregarla a la pantalla de inicio del celular.`;
   const n = telWaApp(a.telefono);
   const M = modal(`<h3 style="margin:0">Link para ${esc(a.nombre)}</h3>
