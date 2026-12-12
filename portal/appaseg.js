@@ -43,17 +43,24 @@ async function pintarAppAseg() {
   c.onclick = async e => {
     const l = e.target.closest("[data-alink]"), b = e.target.closest("[data-abaja]");
     if (l) { const a = L.find(x => x.id === l.dataset.alink); l.disabled = true;
-      try { const r = await DAPP.pedir({accion: "link", id: a.id}); mostrarLink(a, r.link); pintarAppAseg(); } catch (er) { alert(errApp(er)); } l.disabled = false; }
+      try { const r = await DAPP.pedir({accion: "link", id: a.id}); mostrarLink(a, r.link, r); pintarAppAseg(); } catch (er) { alert(errApp(er)); } l.disabled = false; }
     if (b) { const a = L.find(x => x.id === b.dataset.abaja); if (!confirm(`¿Sacarle el acceso a la app a ${a.nombre}?`)) return;
       try { await DAPP.pedir({accion: "baja", id: a.id}); pintarAppAseg(); } catch (er) { alert(errApp(er)); } }
   };
 }
 /* el link para crear la clave: copiar o mandarlo por WhatsApp */
-function mostrarLink(a, link) {
+function mostrarLink(a, link, r) {
+  if (r && r.mail) { const txt = `Hola ${String(a.nombre || "").split(" ")[0]}! 👋 Ya podés ver todas tus pólizas, tus cuotas y tus siniestros en la app de Organización Bassini.\n\nTe mandamos un mail a ${a.email} con el link para crear tu clave (revisá también el correo no deseado). Después entrás siempre desde ${APP_URL} con tu mail y tu clave.`, n = telWaApp(a.telefono);
+    const M = modal(`<h3 style="margin:0">Acceso creado</h3><div class="msg ok" style="margin:10px 0">✉️ Le mandamos un mail a <b>${esc(a.email)}</b> con el link para crear su clave (vale 24 horas).</div>
+      <p class="note" style="margin:0 0 8px">Si querés, avisale por WhatsApp que le llegó el mail:</p><textarea class="i" rows="6" id="amTxt" style="font:inherit;width:100%">${esc(txt)}</textarea>
+      <div class="modal-pie"><span></span><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cerrar</button><a class="btn pri" target="_blank" rel="noopener" href="https://api.whatsapp.com/send?${n ? "phone=" + n + "&" : ""}text=${encodeURIComponent(txt)}">💬 Avisar por WhatsApp</a></span></div>`, 560);
+    return; }
   if (!link) return avisoCoti(`${esc(a.nombre)} ya usa el portal: entra a Mi Seguro (${esc(APP_URL)}) con el mismo mail y la misma clave.`, "ok");
   const txt = `Hola ${String(a.nombre || "").split(" ")[0]}! 👋 Ya podés ver todas tus pólizas, tus cuotas y tus siniestros en la app de Organización Bassini.\n\nEntrá a este link para crear tu clave (vale por 24 horas):\n${link}\n\nDespués entrás siempre desde ${APP_URL} con tu mail (${a.email}) y tu clave. Te recomendamos agregarla a la pantalla de inicio del celular.`;
   const n = telWaApp(a.telefono);
   const M = modal(`<h3 style="margin:0">Link para ${esc(a.nombre)}</h3>
+    ${r && r.mail ? `<div class="msg ok" style="margin:8px 0">✉️ Le mandamos un mail a <b>${esc(a.email)}</b> con el link para crear su clave. Si querés, también se lo podés mandar por WhatsApp.</div>`
+      : r && r.mailError ? `<div class="msg err" style="margin:8px 0">No se pudo mandar el mail (${esc(r.mailError)}). Mandale el link por WhatsApp.</div>` : ""}
     <p class="note" style="margin:6px 0 10px">Con este link crea su clave. Vence en 24 horas: si no lo usa a tiempo, generale uno nuevo.</p>
     <textarea class="i" id="alTxt" rows="9" style="font:inherit;width:100%;resize:vertical">${esc(txt)}</textarea>
     <div class="modal-pie"><button class="btn ghost" id="alCop">Copiar</button><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cerrar</button>
@@ -100,7 +107,7 @@ function nuevoAcceso(pre) {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return M.q("#naMail").focus();
     M.q("#naOk").disabled = true; M.q("#naMsg").textContent = "Creando el acceso…";
     try { const r = await DAPP.pedir({accion: "crear", nombre: nombre || [...elegidos][0], email, telefono, nombres: [...elegidos]});
-      M.cerrar(); mostrarLink({nombre: nombre || [...elegidos][0], email, telefono}, r.link); pintarAppAseg(); }
+      M.cerrar(); mostrarLink({nombre: nombre || [...elegidos][0], email, telefono}, r.link, r); pintarAppAseg(); }
     catch (er) { M.q("#naMsg").textContent = errApp(er); M.q("#naOk").disabled = false; }
   };
   setTimeout(() => M.q("#naQ").focus(), 50);

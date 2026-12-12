@@ -1,6 +1,6 @@
 // Edge Function "app-acceso" · App de asegurados · Organización Bassini
 // Solo la oficina (admin). Da acceso a la app a un asegurado y devuelve un link para que cree su clave
-// (el link se le manda por WhatsApp o mail desde el portal; Supabase no manda ningún mail).
+// Además le llega un mail automático con el link (si está configurado el SMTP en Supabase); el portal igual muestra el link para mandarlo por WhatsApp.
 //   {accion:"crear", email, nombre, nombres[], telefono, redirectTo}  → crea o actualiza el acceso y devuelve {link}
 //   {accion:"link", id, redirectTo}                                    → un link nuevo (si perdió el anterior u olvidó la clave)
 //   {accion:"baja", id}                                                → le saca el acceso
@@ -33,6 +33,17 @@ Deno.serve(async (req) => {
       if (r.error) throw r.error; return r.data.properties!.action_link;
     };
 
+    // mail automático con el link para crear la clave (usa el servidor de mail configurado en Supabase → Authentication → SMTP)
+    const mandarMail = async (email: string, redirectTo: string) => {
+      const pub = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY") || secreta);
+      const { error } = await pub.auth.resetPasswordForEmail(email, { redirectTo });
+      return error ? { mail: false, mailError: error.message } : { mail: true };
+    };
+    // un solo link vale por vez: si el mail salió, el link va por mail; si no, se devuelve para mandarlo por WhatsApp
+    const linkOMail = async (email: string, redirectTo: string) => {
+      const m = await mandarMail(email, redirectTo);
+      return m.mail ? m : { ...m, link: await link(email, redirectTo) };
+    };
     if (b.accion === "crear") {
       const email = String(b.email || "").trim().toLowerCase();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: "El mail no es válido." }, 400);
@@ -58,7 +69,7 @@ Deno.serve(async (req) => {
       const { error } = await admin.from("app_asegurados").upsert({ id, email, nombre: b.nombre || "", nombres: b.nombres, telefono: b.telefono || "", activo: true, creado_por: user.id });
       if (error) throw error;
       if (delPortal) return json({ ok: true, id, mismaClave: true });
-      return json({ ok: true, id, link: await link(email, b.redirectTo) });
+      return json({ ok: true, id, ...(await linkOMail(email, b.redirectTo)) });
     }
     if (b.accion === "link") {
       const { data: a } = await admin.from("app_asegurados").select("email").eq("id", b.id).single();
@@ -66,7 +77,7 @@ Deno.serve(async (req) => {
       await admin.from("app_asegurados").update({ activo: true }).eq("id", b.id);
       const { data: pf } = await admin.from("perfiles").select("id").eq("id", b.id).maybeSingle();
       if (pf) return json({ ok: true, mismaClave: true }); /* usuario del portal: entra con su clave de siempre */
-      return json({ ok: true, link: await link(a.email, b.redirectTo) });
+      return json({ ok: true, ...(await linkOMail(a.email, b.redirectTo)) });
     }
     if (b.accion === "baja") {
       await admin.from("app_asegurados").update({ activo: false }).eq("id", b.id);
