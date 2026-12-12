@@ -69,14 +69,14 @@ function nuevoAcceso(pre) {
     <label class="buscador">${LUPA}<input class="i" id="naQ" placeholder="Apellido y nombre (mínimo 3 letras)" autocomplete="off"></label>
     <div id="naRes" style="max-height:220px;overflow:auto;margin-top:8px"></div>
     <div id="naSel" class="mt"></div>
-    <div class="ifiltros mt"><label style="flex:2">Nombre para saludarlo<input class="i" id="naNom" placeholder="Nombre y apellido, ej: Guido Bassini"></label></div>
+    <div class="ifiltros mt"><label style="flex:2">Nombre para saludarlo<input class="i" id="naNom" placeholder="Ej: Guido"></label></div>
     <div class="ifiltros"><label style="flex:2">Mail (con esto entra)<input class="i" id="naMail" type="email" placeholder="nombre@mail.com"></label><label>WhatsApp<input class="i" id="naTel" placeholder="2983 123456"></label></div>
     <p class="note" id="naMsg"></p>
     <div class="modal-pie"><span></span><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cancelar</button><button class="btn pri" id="naOk">Crear acceso</button></span></div>`, 620);
   const pSel = () => { M.q("#naSel").innerHTML = elegidos.size ? `<b style="font-size:13px">Es la misma persona (${elegidos.size} nombre${elegidos.size === 1 ? "" : "s"}):</b> ${[...elegidos].map(n => `<span class="rchip on" style="margin:2px">${esc(n)} <a href="#" data-naq="${esc(n)}" style="color:inherit">✕</a></span>`).join("")}` : "";
-    /* si alguno viene "Apellido, Nombre" (El Norte) se arma solo; si no, lo escribís vos */
-    const coma = [...elegidos].find(n => n.includes(","));
-    if (coma && !M.q("#naNom").value) { const [ap, no] = coma.split(","); M.q("#naNom").value = ES.titulo(no.trim() + " " + ap.trim()); } };
+    /* el primer nombre, para saludarlo en la app (se puede corregir) */
+    if (elegidos.size && !M.q("#naNom").dataset.tocado) M.q("#naNom").value = nombreSaludo([...elegidos]) || ""; };
+  M.q("#naNom").oninput = () => { M.q("#naNom").dataset.tocado = "1"; };
   pSel();
   let t, nb = 0;
   M.q("#naQ").oninput = e => { clearTimeout(t); const q = e.target.value.trim(); if (q.length < 3) { M.q("#naRes").innerHTML = ""; return; }
@@ -96,7 +96,7 @@ function nuevoAcceso(pre) {
     const nombre = M.q("#naNom").value.trim(), email = M.q("#naMail").value.trim(), telefono = M.q("#naTel").value.trim();
     if (!elegidos.size) return M.q("#naMsg").textContent = "Tildá al asegurado en la cartera.";
     if (!confirm(`Vas a darle acceso a ${nombre || [...elegidos][0]} con ${elegidos.size} nombre${elegidos.size === 1 ? "" : "s"} de la cartera:\n\n• ${[...elegidos].join("\n• ")}\n\n¿Son todos la misma persona?`)) return;
-    if (!nombre) { M.q("#naMsg").textContent = "Escribí el nombre para saludarlo (nombre y apellido)."; return M.q("#naNom").focus(); }
+    if (!nombre) { M.q("#naMsg").textContent = "Escribí el nombre para saludarlo."; return M.q("#naNom").focus(); }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return M.q("#naMail").focus();
     M.q("#naOk").disabled = true; M.q("#naMsg").textContent = "Creando el acceso…";
     try { const r = await DAPP.pedir({accion: "crear", nombre: nombre || [...elegidos][0], email, telefono, nombres: [...elegidos]});
