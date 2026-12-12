@@ -1,0 +1,10 @@
+{
+  "name": "Mis seguros · Organización Bassini",
+  "short_name": "Mis seguros",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F3EEEF",
+  "theme_color": "#7C102C",
+  "icons": [{"src": "../portal/img/icono.png", "sizes": "180x180", "type": "image/png", "purpose": "any"}]
+}

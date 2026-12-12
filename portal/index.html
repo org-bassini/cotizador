@@ -405,6 +405,7 @@ nav a.sub svg{width:17px;height:17px;opacity:.8}
 <script src="siniestros.js?v=20261212c"></script>
 <script src="tareas.js?v=20261201h"></script>
 <script src="deuda.js?v=20261201a"></script>
+<script src="appaseg.js?v=20261212a"></script>
 <script>
 /* =========================================================
    Portal PAS · Organización Bassini — estructura (etapa 1)
@@ -434,6 +435,7 @@ const PSTORE = "cotizador-pas-productor"; // perfil que usa el cotizador de Auto
 const ICONS = {
   inicio:'<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>',
   opo:'<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',
+  cel:'<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
   tareas:'<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8 12.5l2.7 2.7L16.5 9"/>',
   cot:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/>',
   stats:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
@@ -615,7 +617,7 @@ function armarMenu(){
     <a href="#perfil" data-r="perfil">${svg("perfil",19)}<span>Mi perfil</span></a>`;
   if(esAdmin()){
     h+=`<div class="grupo${menuAbierto("ofi")?" open":""}" data-g="ofi"><button type="button" class="gbtn">${svg("users",19)}<span>Oficina</span>${svg("chev",16)}</button>
-      <div class="gsub"><a href="#subir" data-r="subir" class="sub">${svg("subir",17)}Subir reportes</a><a href="#unificar" data-r="unificar" class="sub">${svg("unir",17)}Unificar asegurados</a><a href="#productores" data-r="productores" class="sub">${svg("users",17)}Productores</a></div></div>`;
+      <div class="gsub"><a href="#subir" data-r="subir" class="sub">${svg("subir",17)}Subir reportes</a><a href="#unificar" data-r="unificar" class="sub">${svg("unir",17)}Unificar asegurados</a><a href="#productores" data-r="productores" class="sub">${svg("users",17)}Productores</a><a href="#appaseg" data-r="appaseg" class="sub">${svg("cel",17)}App de asegurados</a></div></div>`;
   }
   $("#nav").innerHTML=h;
   document.querySelectorAll("#nav a,#nav .gbtn").forEach(el=>el.title=el.textContent.trim());
@@ -632,12 +634,12 @@ function agregarBorrar(root){ (root.querySelectorAll ? root : document).querySel
   x.addEventListener("click",e=>{e.preventDefault();e.stopPropagation(); i.value=""; i.dispatchEvent(new Event("input",{bubbles:true})); i.dispatchEvent(new Event("change",{bubbles:true})); i.focus();});
   i.after(x); }); }
 new MutationObserver(ms=>{ for(const m of ms) for(const n of m.addedNodes) if(n.nodeType===1 && (n.classList.contains("buscador") || n.querySelector && n.querySelector(".buscador"))) agregarBorrar(n.classList.contains("buscador") ? n.parentNode : n); }).observe(document.body,{childList:true,subtree:true});
-const VISTAS = {inicio:vInicio, tareas:vTareas, cotizadores:vCotizadores, interesados:vInteresados, cotizador:vCotizador, estadisticas:vEstadisticas, oportunidades:vOportunidades, deuda:vDeuda, siniestros:vSiniestrosCasos, perfil:vPerfil, subir:vSubir, unificar:vUnificar, productores:vProductores};
+const VISTAS = {inicio:vInicio, tareas:vTareas, cotizadores:vCotizadores, interesados:vInteresados, cotizador:vCotizador, estadisticas:vEstadisticas, oportunidades:vOportunidades, deuda:vDeuda, siniestros:vSiniestrosCasos, perfil:vPerfil, subir:vSubir, unificar:vUnificar, productores:vProductores, appaseg:vAppAseg};
 function router(){
   if($("#app").classList.contains("hidden")) return;
   const [r, arg] = location.hash.slice(1).split("/");
   let ruta = VISTAS[r] ? r : "inicio";
-  if((ruta==="subir"||ruta==="unificar"||ruta==="productores") && !esAdmin()) ruta = "inicio";
+  if((ruta==="subir"||ruta==="unificar"||ruta==="productores"||ruta==="appaseg") && !esAdmin()) ruta = "inicio";
   const clave=ruta==="cotizador"?"cotizador/"+arg:ruta;
   if(ruta!=="cotizador") PortalCotis.pendiente=null;
   document.querySelectorAll("#nav a").forEach(a=>a.classList.toggle("on", a.dataset.r===clave));

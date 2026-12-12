@@ -1,0 +1,97 @@
+/* =========================================================
+   App de asegurados: la oficina da acceso a un asegurado y le manda el link para crear su clave.
+   Tabla app_asegurados + función app-acceso (app/app.sql y supabase/functions/app-acceso).
+   ========================================================= */
+const APP_URL = location.origin + location.pathname.replace(/portal\/(index\.html)?$/, "app/");
+const MEMA = [];
+const DAPP = {
+  async lista() { if (DEMO) return MEMA.slice();
+    const {data, error} = await sb.from("app_asegurados").select("*").order("creado", {ascending: false}); if (error) throw error; return data; },
+  async pedir(body) {
+    if (DEMO) { if (body.accion === "crear") { const a = {id: "d" + Date.now(), email: body.email, nombre: body.nombre, nombres: body.nombres, telefono: body.telefono, activo: true, creado: new Date().toISOString()}; MEMA.unshift(a); return {ok: true, id: a.id, link: APP_URL + "?demo"}; }
+      if (body.accion === "baja") { const a = MEMA.find(x => x.id === body.id); if (a) a.activo = false; return {ok: true}; }
+      return {ok: true, link: APP_URL + "?demo"}; }
+    const {data, error} = await sb.functions.invoke("app-acceso", {body: Object.assign({redirectTo: APP_URL}, body)});
+    if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch (e) {} throw new Error(/not found|404/i.test(m) ? "Falta crear la función app-acceso en Supabase." : m); }
+    if (data && data.error) throw new Error(data.error); return data; }
+};
+const errApp = e => /app_asegurados|does not exist|schema cache/i.test(e.message || "") ? "Falta correr en Supabase el archivo app/app.sql." : (e.message || String(e));
+const telWaApp = t => { let n = String(t || "").replace(/\D/g, "").replace(/^0/, ""); if (!n) return ""; if (!n.startsWith("54")) n = "549" + n; return n; };
+
+async function vAppAseg(v) {
+  v.innerHTML = `<div class="ph" style="margin-bottom:6px"><div><h2 class="t" style="margin:0">App de asegurados</h2>
+      <p class="st" style="margin:4px 0 0">Cada asegurado ve sus pólizas de todas las compañías, sus cuotas y el estado de sus siniestros. Vos le das el acceso y le mandás el link.</p></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn ghost" href="${APP_URL}?demo" target="_blank" rel="noopener">Ver cómo se ve</a><button class="btn pri" id="apNuevo">+ Dar acceso</button></div></div>
+    <div id="apCont"><p class="note" style="margin-top:16px">Cargando…</p></div>`;
+  $("#apNuevo").onclick = () => nuevoAcceso();
+  pintarAppAseg();
+}
+async function pintarAppAseg() {
+  const c = $("#apCont"); if (!c) return;
+  let L; try { L = await DAPP.lista(); } catch (e) { c.innerHTML = `<div class="msg err">${esc(errApp(e))}</div>`; return; }
+  const cols = [{t: "Asegurado", v: a => a.nombre, h: a => `<b>${esc(a.nombre || "—")}</b>${(a.nombres || []).length ? `<br><small class="note">Figura como: ${esc(a.nombres.join(" · "))}</small>` : ""}`},
+    {t: "Mail", v: a => a.email}, {t: "Teléfono", v: a => a.telefono || ""},
+    {t: "Último ingreso", v: a => a.ultimo || "", h: a => a.ultimo ? fCorta(a.ultimo) : '<span class="note">Todavía no entró</span>'},
+    {t: "Estado", v: a => a.activo ? 1 : 0, h: a => a.activo ? '<span class="res ok">Activo</span>' : '<span class="res">De baja</span>'},
+    {t: "", v: () => "", h: a => `<button class="lnk" data-alink="${a.id}">${a.activo ? "Link nuevo" : "Reactivar"}</button>${a.activo ? ` &nbsp; <button class="lnk" data-abaja="${a.id}" style="color:#B42318">Dar de baja</button>` : ""}`}];
+  c.innerHTML = `<div class="card mt"><div class="kpis k2" style="margin-bottom:12px">
+      <div class="card kpi"><div class="lbl">Con acceso</div><div class="val">${ES.n(L.filter(a => a.activo).length)}</div></div>
+      <div class="card kpi"><div class="lbl">Ya entraron</div><div class="val">${ES.n(L.filter(a => a.activo && a.ultimo).length)}</div></div>
+      <div class="card kpi"><div class="lbl">Todavía no entraron</div><div class="val">${ES.n(L.filter(a => a.activo && !a.ultimo).length)}</div></div></div>
+    ${L.length ? '<div id="apTabla"></div>' : '<p class="note">Todavía no le diste acceso a ningún asegurado. Tocá “+ Dar acceso”.</p>'}</div>`;
+  if (L.length) tablaOrden($("#apTabla"), "app-aseg", cols, L, {def: 0, porPag: 50});
+  c.onclick = async e => {
+    const l = e.target.closest("[data-alink]"), b = e.target.closest("[data-abaja]");
+    if (l) { const a = L.find(x => x.id === l.dataset.alink); l.disabled = true;
+      try { const r = await DAPP.pedir({accion: "link", id: a.id}); mostrarLink(a, r.link); pintarAppAseg(); } catch (er) { alert(errApp(er)); } l.disabled = false; }
+    if (b) { const a = L.find(x => x.id === b.dataset.abaja); if (!confirm(`¿Sacarle el acceso a la app a ${a.nombre}?`)) return;
+      try { await DAPP.pedir({accion: "baja", id: a.id}); pintarAppAseg(); } catch (er) { alert(errApp(er)); } }
+  };
+}
+/* el link para crear la clave: copiar o mandarlo por WhatsApp */
+function mostrarLink(a, link) {
+  const txt = `Hola ${String(a.nombre || "").split(" ")[0]}! 👋 Ya podés ver todas tus pólizas, tus cuotas y tus siniestros en la app de Organización Bassini.\n\nEntrá a este link para crear tu clave (vale por 24 horas):\n${link}\n\nDespués entrás siempre desde ${APP_URL} con tu mail (${a.email}) y tu clave. Te recomendamos agregarla a la pantalla de inicio del celular.`;
+  const n = telWaApp(a.telefono);
+  const M = modal(`<h3 style="margin:0">Link para ${esc(a.nombre)}</h3>
+    <p class="note" style="margin:6px 0 10px">Con este link crea su clave. Vence en 24 horas: si no lo usa a tiempo, generale uno nuevo.</p>
+    <textarea class="i" id="alTxt" rows="9" style="font:inherit;width:100%;resize:vertical">${esc(txt)}</textarea>
+    <div class="modal-pie"><button class="btn ghost" id="alCop">Copiar</button><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cerrar</button>
+      <a class="btn pri" target="_blank" rel="noopener" id="alWa" href="https://${n ? "api.whatsapp.com/send?phone=" + n + "&" : "api.whatsapp.com/send?"}text=${encodeURIComponent(txt)}">💬 Enviar por WhatsApp</a></span></div>`, 600);
+  M.q("#alTxt").oninput = e => { M.q("#alWa").href = `https://${n ? "api.whatsapp.com/send?phone=" + n + "&" : "api.whatsapp.com/send?"}text=${encodeURIComponent(e.target.value)}`; };
+  M.q("#alCop").onclick = async () => { try { await navigator.clipboard.writeText(M.q("#alTxt").value); M.q("#alCop").textContent = "✓ Copiado"; } catch (e) { M.q("#alTxt").select(); } };
+}
+/* dar acceso: se busca al asegurado en la cartera (puede figurar con más de un nombre) */
+function nuevoAcceso(pre) {
+  const elegidos = new Set(pre ? [pre] : []);
+  const M = modal(`<h3 style="margin:0">Dar acceso a la app</h3>
+    <p class="note" style="margin:6px 0 12px">Buscalo en la cartera. Si figura escrito de distintas formas (por ejemplo en cada compañía), marcá todas.</p>
+    <label class="buscador">${LUPA}<input class="i" id="naQ" placeholder="Apellido y nombre (mínimo 3 letras)" autocomplete="off"></label>
+    <div id="naRes" style="max-height:220px;overflow:auto;margin-top:8px"></div>
+    <div id="naSel" class="mt"></div>
+    <div class="ifiltros mt"><label style="flex:2">Nombre para saludarlo<input class="i" id="naNom" placeholder="Ej: Jorge Taarning"></label></div>
+    <div class="ifiltros"><label style="flex:2">Mail (con esto entra)<input class="i" id="naMail" type="email" placeholder="nombre@mail.com"></label><label>WhatsApp<input class="i" id="naTel" placeholder="2983 123456"></label></div>
+    <p class="note" id="naMsg"></p>
+    <div class="modal-pie"><span></span><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cancelar</button><button class="btn pri" id="naOk">Crear acceso</button></span></div>`, 620);
+  const pSel = () => { M.q("#naSel").innerHTML = elegidos.size ? `<b style="font-size:13px">Elegido:</b> ${[...elegidos].map(n => `<span class="rchip on" style="margin:2px">${esc(n)} <a href="#" data-naq="${esc(n)}" style="color:inherit">✕</a></span>`).join("")}` : "";
+    if (elegidos.size && !M.q("#naNom").value) { const n = [...elegidos][0].split(/\s+/); M.q("#naNom").value = n.length > 1 ? ES.titulo(n.slice(1).join(" ") + " " + n[0]) : ES.titulo(n[0]); } };
+  pSel();
+  let t, nb = 0;
+  M.q("#naQ").oninput = e => { clearTimeout(t); const q = e.target.value.trim(); if (q.length < 3) { M.q("#naRes").innerHTML = ""; return; }
+    t = setTimeout(async () => { const yo = ++nb; M.q("#naRes").innerHTML = '<p class="note">Buscando…</p>';
+      let R; try { R = await DATA.buscarAsegurado(q); } catch (er) { M.q("#naRes").innerHTML = `<p class="note">${esc(er.message)}</p>`; return; } if (yo !== nb) return;
+      const g = {}; for (const r of R) { const n = r.datos.t; (g[n] ||= {n, pols: new Set(), cias: new Set()}); g[n].pols.add(r.datos.p); g[n].cias.add(r.compania); }
+      const L = Object.values(g).sort((a, b) => a.n.localeCompare(b.n)).slice(0, 40);
+      M.q("#naRes").innerHTML = L.map(x => `<button type="button" class="vitem" data-nan="${esc(x.n)}"><b>${esc(x.n)}</b> <span class="note">· ${x.pols.size} póliza${x.pols.size === 1 ? "" : "s"} · ${esc([...x.cias].join(", "))}</span></button>`).join("") || '<p class="note">No aparece en la cartera.</p>'; }, 300); };
+  M.q("#naRes").onclick = e => { const b = e.target.closest("[data-nan]"); if (b) { elegidos.add(b.dataset.nan); pSel(); } };
+  M.q("#naSel").onclick = e => { const a = e.target.closest("[data-naq]"); if (a) { e.preventDefault(); elegidos.delete(a.dataset.naq); pSel(); } };
+  M.q("#naOk").onclick = async () => {
+    const nombre = M.q("#naNom").value.trim(), email = M.q("#naMail").value.trim(), telefono = M.q("#naTel").value.trim();
+    if (!elegidos.size) return M.q("#naMsg").textContent = "Elegí al asegurado en la cartera.";
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return M.q("#naMail").focus();
+    M.q("#naOk").disabled = true; M.q("#naMsg").textContent = "Creando el acceso…";
+    try { const r = await DAPP.pedir({accion: "crear", nombre: nombre || [...elegidos][0], email, telefono, nombres: [...elegidos]});
+      M.cerrar(); mostrarLink({nombre: nombre || [...elegidos][0], email, telefono}, r.link); pintarAppAseg(); }
+    catch (er) { M.q("#naMsg").textContent = errApp(er); M.q("#naOk").disabled = false; }
+  };
+  setTimeout(() => M.q("#naQ").focus(), 50);
+}
