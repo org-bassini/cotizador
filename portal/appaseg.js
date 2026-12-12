@@ -1,8 +1,8 @@
 /* =========================================================
-   App de asegurados: la oficina da acceso a un asegurado y le manda el link para crear su clave.
-   Tabla app_asegurados + función app-acceso (app/app.sql y supabase/functions/app-acceso).
+   App de asegurados (Mi Seguro, org-bassini.github.io/miseguro): la oficina da acceso a un asegurado y le manda el link para crear su clave.
+   Tabla app_asegurados + función app-acceso (app.sql en el repo miseguro y supabase/functions/app-acceso).
    ========================================================= */
-const APP_URL = location.origin + location.pathname.replace(/portal\/(index\.html)?$/, "app/");
+const APP_URL = "https://org-bassini.github.io/miseguro/";
 const MEMA = [];
 const DAPP = {
   async lista() { if (DEMO) return MEMA.slice();
@@ -15,7 +15,7 @@ const DAPP = {
     if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch (e) {} throw new Error(/not found|404/i.test(m) ? "Falta crear la función app-acceso en Supabase." : m); }
     if (data && data.error) throw new Error(data.error); return data; }
 };
-const errApp = e => /app_asegurados|does not exist|schema cache/i.test(e.message || "") ? "Falta correr en Supabase el archivo app/app.sql." : (e.message || String(e));
+const errApp = e => /app_asegurados|does not exist|schema cache/i.test(e.message || "") ? "Falta correr en Supabase el archivo app.sql de Mi Seguro." : (e.message || String(e));
 const telWaApp = t => { let n = String(t || "").replace(/\D/g, "").replace(/^0/, ""); if (!n) return ""; if (!n.startsWith("54")) n = "549" + n; return n; };
 
 async function vAppAseg(v) {
