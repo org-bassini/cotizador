@@ -14,3 +14,13 @@ $$;
 drop policy if exists siniestros_trello_ver on public.siniestros;
 create policy siniestros_trello_ver on public.siniestros for select
   using (trello_id is not null and lower(trim(organizador)) = any((select public.mis_organizadores())::text[]));
+
+-- 4) Vínculo "Organizador del Trello" → organizador del padrón (lo arma la oficina desde Siniestros → Trello → Vincular organizadores).
+--    Se guarda en ajustes (clave 'trello_org') como {"Nombre en Trello": "Organizador del padrón"}.
+create or replace function public.org_trello(o text) returns text
+language sql stable security definer set search_path = public as $$
+  select lower(trim(coalesce((select valor ->> o from ajustes where clave = 'trello_org'), o, '')));
+$$;
+drop policy if exists siniestros_trello_ver on public.siniestros;
+create policy siniestros_trello_ver on public.siniestros for select
+  using (trello_id is not null and public.org_trello(organizador) = any((select public.mis_organizadores())::text[]));

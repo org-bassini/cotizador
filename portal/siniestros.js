@@ -30,6 +30,13 @@ const SIN_DOCS = {
   otro: ["Denuncia administrativa firmada", "Fotos", "DNI del asegurado"]};
 const docsDe = tipo => SIN_DOCS[{"RC / Sin responsabilidad": "choque", "Daño parcial": "choque", "Destrucción total": "choque", "Robo total": "robo", "Cristales (Red Pilkington)": "cristales",
   "Cristales (no Red Pilkington)": "cristales", "Granizo": "granizo", "Cerradura": "roboParcial", "Robo parcial": "roboParcial", "Incendio total": "incendio", "Incendio parcial": "incendio"}[tipo] || "otro"].map(t => ({t, ok: false}));
+/* etiqueta de color con el tipo de siniestro (como en el Trello) */
+const tipoTxt = t => TRELLO_TIPO[t] || t || "";
+const tipoChip = t => { if (!t) return '<span class="note">—</span>'; const c = colTipo(t), n = parseInt(c.slice(1), 16), claro = ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 160;
+  return `<span class="tchip" style="background:${c};color:${claro ? "#2A2A2A" : "#fff"}">${esc(tipoTxt(t))}</span>`; };
+const ultNota = s => { const n = (s.notas || [])[0]; return n ? n : null; };
+/* organizador del padrón al que pertenece una tarjeta del Trello (vínculo armado por la oficina) */
+const orgSin = s => (SIN.orgMap && SIN.orgMap[s.organizador]) || s.organizador || "";
 const estBadge = e => `<span class="res ${SIN_CLS[SIN_VIEJOS[e] || e] || ""}">${esc(SIN_VIEJOS[e] || e || "Stros informados")}</span>`;
 const diasEntre = (a, b) => a ? Math.max(0, Math.round((new Date(b || hoyISO()) - new Date(a)) / 864e5)) : null;
 
@@ -73,7 +80,7 @@ async function vSiniestrosCasos(v) {
   if ($("#sTrello")) $("#sTrello").onclick = trelloDialog;
   if ($("#sCas")) $("#sCas").onclick = casillasDialog;
   $("#sDen").onclick = nuevaDenuncia;
-  try { [SIN.lista, SIN.pas, SIN.perf, SIN.pad] = await Promise.all([DS.lista(), DI.nombresPAS(), DS.perfiles(), DATA.padron().catch(() => [])]); SIN.pad = padronMapa(SIN.pad || []); }
+  try { [SIN.lista, SIN.pas, SIN.perf, SIN.pad, SIN.orgMap] = await Promise.all([DS.lista(), DI.nombresPAS(), DS.perfiles(), DATA.padron().catch(() => []), orgMapa()]); SIN.padL = SIN.pad || []; SIN.pad = padronMapa(SIN.pad || []); }
   catch (e) { $("#sCont").innerHTML = `<div class="msg err">${esc(errSin(e))}</div>`; return; }
   pintarSiniestros();
 }
@@ -86,7 +93,7 @@ function pintarSiniestros() {
   const cnt = {}; L.forEach(s => cnt[estadoDe(s)] = (cnt[estadoDe(s)] || 0) + 1);
   const vencidos = ab.filter(s => s.seguimiento && s.seguimiento < hoyISO());
   const F = L.filter(s => (f.vista === "todos" || (f.vista === "abiertos" ? abierto(s) : !abierto(s))) && (!f.q || coincide(s.asegurado, f.q) || coincide(s.titulo || "", f.q) || normTxt([s.poliza, s.nro_siniestro, s.bien].join(" ")).includes(normTxt(f.q)))
-    && (!f.est || estadoDe(s) === f.est) && (!f.cia || s.compania === f.cia) && (!f.tipo || s.tipo === f.tipo || TRELLO_TIPO[s.tipo] === f.tipo) && (!f.pas || s.owner === f.pas));
+    && (!f.est || estadoDe(s) === f.est) && (!f.cia || s.compania === f.cia) && (!f.tipo || s.tipo === f.tipo || TRELLO_TIPO[s.tipo] === f.tipo) && (!f.pas || (s.trello_id ? orgSin(s) : "Prod: " + nomPAS(s.owner)) === f.pas));
   const opt = (arr, val, todos) => `<option value="">${todos}</option>` + arr.map(x => `<option${x === val ? " selected" : ""}>${esc(x)}</option>`).join("");
   c.innerHTML = `<div class="kpis k5 mt">
       <div class="card kpi"><div class="lbl">Abiertos</div><div class="val">${ES.n(ab.length)}</div><div class="dif" style="color:var(--gris)">sin pagar, rechazar ni cerrar</div></div>
@@ -100,21 +107,19 @@ function pintarSiniestros() {
         <label>Asegurado<span class="buscador">${LUPA}<input class="i" id="sQ" placeholder="Nombre, póliza, N° de siniestro o patente" value="${esc(f.q)}"></span></label>
         <label>Daño<select class="i" id="sTipo">${opt(SIN_TIPOS, f.tipo, "Todos")}</select></label>
         <label>Compañía<select class="i" id="sCia">${opt(["Segurometal", "El Norte", "Otra"], f.cia, "Todas")}</select></label>
-        ${adm ? `<label>Productor<select class="i" id="sPas"><option value="">Todos</option>${[...new Set(L.map(s => s.owner))].map(o => `<option value="${o}"${o === f.pas ? " selected" : ""}>${esc(nomPAS(o))}</option>`).join("")}</select></label>` : ""}
+        ${adm ? `<label>Organizador<select class="i" id="sPas"><option value="">Todos</option>${[...new Set(L.map(s => s.trello_id ? orgSin(s) : "Prod: " + nomPAS(s.owner)))].filter(Boolean).sort().map(o => `<option${o === f.pas ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></label>` : ""}
       </div><div id="sTabla"></div></div>`;
-  const cols = [{t: "N°", v: s => s.id, h: s => `<b>${s.id}</b>`, num: true},
-    {t: "Fecha", v: s => s.fecha || "", h: s => fCorta(s.fecha)},
-    {t: "Asegurado", v: s => s.asegurado, h: s => `<a href="#" data-ficha="${s.id}"><b>${esc(s.asegurado)}</b></a>${s.telefono ? `<br><small class="note">${esc(s.telefono)}</small>` : ""}`},
-    {t: "Bien / póliza", v: s => s.bien || s.poliza || "", h: s => `${esc(s.bien || "—")}${s.poliza ? `<br><small class="note">Póliza ${esc(s.poliza)}</small>` : ""}`},
-    {t: "Tipo", v: s => s.tipo || ""}, {t: "Compañía", v: s => s.compania || "", h: s => `${esc(s.compania || "—")}${s.nro_siniestro ? `<br><small class="note">Sin. ${esc(s.nro_siniestro)}</small>` : ""}`},
-    {t: "Documentación", v: s => faltan(s), h: s => { const n = (s.docs || []).length, fa = faltan(s); return !n ? "—" : fa ? `<span class="pv">faltan ${fa} de ${n}</span>` : `<span class="res ok">completa</span>`; }},
-    ...(adm ? [{t: "Productor", v: s => nomPAS(s.owner), h: s => `${esc(nomPAS(s.owner))}${s.organizador ? `<br><small class="note">Org. ${esc(s.organizador)}</small>` : ""}`}] : []),
-    {t: "Seguimiento", v: s => s.seguimiento || "9999", h: s => segChip(s) || "—"},
-    {t: "Estado", v: s => SIN_ESTADOS.indexOf(estadoDe(s)), h: s => { const d = abierto(s) ? diasEntre(s.fecha_denuncia || s.fecha) : null;
-      return estBadge(s.estado) + (d != null ? `<br><small class="${d > 30 ? "dias-rojo" : "note"}">${d === 0 ? "denunciado hoy" : `hace ${d} día${d === 1 ? "" : "s"}`}</small>` : ""); }},
-    {t: "", v: () => "", h: s => `<button class="tacho" data-borrar="${s.id}" title="Eliminar siniestro">${TACHO}</button>`}];
+  /* lo que importa para seguir el siniestro: póliza, asegurado, N° de siniestro, estado, tipo, compañía y la última nota */
+  const cols = [{t: "Póliza", v: s => s.poliza || "", h: s => esc(s.poliza || "—")},
+    {t: "Asegurado", v: s => s.asegurado, h: s => `<a href="#" data-ficha="${s.id}"><b>${esc(s.asegurado)}</b></a>${adm && orgSin(s) ? `<br><small class="note">Org. ${esc(orgSin(s))}</small>` : ""}`},
+    {t: "N° siniestro", v: s => s.nro_siniestro || "", h: s => esc(s.nro_siniestro || "—")},
+    {t: "Estado", v: s => SIN_ESTADOS.indexOf(estadoDe(s)), h: s => estBadge(s.estado)},
+    {t: "Tipo", v: s => tipoTxt(s.tipo), h: s => tipoChip(s.tipo)},
+    {t: "Compañía", v: s => s.compania || "", h: s => esc(s.compania || "—")},
+    {t: "Última novedad", v: s => (ultNota(s) || {}).f || "", h: s => { const n = ultNota(s); return n ? `<small class="note">${fCorta(n.f)}</small><br><span class="snota">${esc(n.t.length > 110 ? n.t.slice(0, 110) + "…" : n.t)}</span>` : '<span class="note">—</span>'; }},
+    ...(adm ? [{t: "", v: () => "", h: s => `<button class="tacho" data-borrar="${s.id}" title="Eliminar siniestro">${TACHO}</button>`}] : [])];
   if (SIN.modo === "tablero") pintarTablero($("#sTabla"), F, f.vista === "abiertos" ? SIN_ESTADOS.filter(e => !SIN_CERRADOS.has(e)) : f.vista === "cerrados" ? [...SIN_CERRADOS] : SIN_ESTADOS);
-  else tablaOrden($("#sTabla"), "siniestros", cols, F, {def: 1, dirDef: -1, porPag: 30});
+  else tablaOrden($("#sTabla"), "siniestros", cols, F, {def: 6, dirDef: -1, porPag: 30});
   c.querySelectorAll("[data-modo]").forEach(b => b.onclick = () => { SIN.modo = b.dataset.modo; pintarSiniestros(); });
   $("#sTabla").onclick = async e => {
     const t = e.target.closest("[data-borrar]");
@@ -136,16 +141,17 @@ function pintarSiniestros() {
 /* ---------------- tablero (como el Trello): una columna por estado, se arrastran las tarjetas ---------------- */
 function pintarTablero(cont, F, cols) {
   const nomPAS = o => SIN.pas[o] || "";
-  const card = s => { const fa = (s.docs || []).filter(d => !d.ok).length, n = (s.docs || []).length;
-    return `<div class="kcard" draggable="true" data-id="${s.id}">${s.tipo ? `<span class="kbar" style="background:${colTipo(s.tipo)}" title="${esc(s.tipo)}"></span>` : ""}
-      <div class="kt">${s.titulo ? esc(s.titulo) : `${s.nro_siniestro ? `<b>${esc(s.nro_siniestro)}</b> - ` : ""}${esc(s.asegurado)}`}</div>
-      ${s.titulo ? "" : `<div class="ks">${[s.poliza ? "Póliza " + esc(s.poliza) : "", esc(s.bien || "")].filter(Boolean).join(" · ")}</div>`}
-      <div class="ki">${segChip(s)}${(s.notas || []).length ? `<span title="Notas">💬 ${s.notas.length}</span>` : ""}${(s.adjuntos || []).length ? `<span title="Archivos">📎 ${s.adjuntos.length}</span>` : ""}${n ? `<span title="Documentación" class="${fa ? "kfalta" : ""}">☑ ${n - fa}/${n}</span>` : ""}</div>
-      ${s.organizador || (esAdmin() && nomPAS(s.owner)) ? `<div class="km">${s.organizador ? "Organizador: " + esc(s.organizador) : "Productor: " + esc(nomPAS(s.owner))}</div>` : ""}
-      ${s.cia_tercero ? `<div class="km">Aseguradora del 3ro: ${esc(s.cia_tercero)}</div>` : ""}</div>`; };
+  const card = s => { const n = ultNota(s);
+    return `<div class="kcard" draggable="${soloLectura(s) ? "false" : "true"}" data-id="${s.id}">${s.tipo ? `<span class="kbar" style="background:${colTipo(s.tipo)}"></span>` : ""}
+      ${s.tipo ? `<div style="margin-bottom:4px">${tipoChip(s.tipo)}</div>` : ""}
+      <div class="kt"><b>${esc(s.asegurado || s.titulo || "")}</b></div>
+      <div class="ks">${[s.poliza ? "Póliza " + esc(s.poliza) : "", s.nro_siniestro ? "Stro. " + esc(s.nro_siniestro) : ""].filter(Boolean).join(" · ") || "&nbsp;"}</div>
+      ${s.compania ? `<div class="km">${esc(s.compania)}</div>` : ""}
+      ${n ? `<div class="knota">💬 ${esc(n.t.length > 90 ? n.t.slice(0, 90) + "…" : n.t)}</div>` : ""}
+      ${esAdmin() && (orgSin(s) || nomPAS(s.owner)) ? `<div class="km">${s.trello_id ? "Org. " + esc(orgSin(s)) : "Productor: " + esc(nomPAS(s.owner))}</div>` : ""}</div>`; };
   cont.innerHTML = `<div class="kboard">${cols.map(e => { const L = F.filter(s => estadoDe(s) === e).sort((a, b) => String(a.seguimiento || "9999").localeCompare(String(b.seguimiento || "9999")));
     return `<div class="kcol" data-col="${esc(e)}"><div class="kh"><b>${esc(e)}</b><span>${L.length}</span></div><div class="kl">${L.map(card).join("") || '<p class="kvacio">Sin tarjetas</p>'}</div></div>`; }).join("")}</div>
-    <p class="note" style="margin:8px 0 0">Arrastrá una tarjeta a otra columna para cambiarle el estado. El color de la izquierda es el daño: ${SIN_TIPOS.map(t => `<span class="kleg" style="background:${SIN_TIPOS_COL[t]}"></span> ${esc(t)}`).join(" · ")}.</p>`;
+    <p class="note" style="margin:8px 0 0">${esAdmin() ? "Arrastrá una tarjeta a otra columna para cambiarle el estado. " : ""}Colores por tipo de siniestro: ${SIN_TIPOS.map(t => `<span class="kleg" style="background:${SIN_TIPOS_COL[t]}"></span> ${esc(t)}`).join(" · ")}.</p>`;
   let arr = null;
   cont.querySelectorAll(".kcard").forEach(k => { k.ondragstart = ev => { arr = +k.dataset.id; ev.dataTransfer.effectAllowed = "move"; k.classList.add("arr"); }; k.ondragend = () => k.classList.remove("arr"); });
   cont.querySelectorAll(".kcol").forEach(col => {
@@ -164,16 +170,34 @@ async function trelloPedir(body) { if (DEMO) return {ok: true, tablero: "Seguimi
   const {data, error} = await sb.functions.invoke("trello-sync", {body});
   if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch (e) {} throw new Error(/not found|404/i.test(m) ? "Falta crear la función trello-sync en Supabase." : m); }
   if (data && data.error) throw new Error(data.error); return data; }
+async function vincularOrgs() {
+  const mapa = await orgMapa(), padOrgs = [...new Set((SIN.padL || []).map(p => p.organizador).filter(x => x && x !== "-"))].sort();
+  const cuenta = {}; for (const s of SIN.lista || []) if (s.trello_id && s.organizador) cuenta[s.organizador] = (cuenta[s.organizador] || 0) + 1;
+  const nombres = Object.keys(cuenta).sort();
+  const sug = n => mapa[n] || padOrgs.find(o => normTxt(o) === normTxt(n)) || padOrgs.find(o => normTxt(o).split(" ")[0] === normTxt(n).split(" ")[0]) || "";
+  const M = modal(`<h3 style="margin:0">Vincular organizadores del Trello</h3>
+    <p class="note" style="margin:6px 0 12px">A la izquierda, cómo figura en el campo "Organizador" del Trello; a la derecha, el organizador del padrón. Los productores de ese organizador van a ver esas tarjetas.</p>
+    ${nombres.length ? `<div class="vorg">${nombres.map((n, i) => `<div class="vorg-f"><span><b>${esc(n)}</b> <small class="note">${cuenta[n]} tarjeta${cuenta[n] === 1 ? "" : "s"}</small></span>
+      <select class="i" data-vo="${i}"><option value="">— Sin vincular —</option>${padOrgs.map(o => `<option${o === sug(n) ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`).join("")}</div>`
+      : '<p class="note">Todavía no hay tarjetas del Trello con organizador. Primero sincronizá.</p>'}
+    <p class="note" id="voMsg"></p>
+    <div class="modal-pie"><span></span><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cancelar</button><button class="btn pri" id="voOk">Guardar</button></span></div>`, 620);
+  M.q("#voOk").onclick = async () => { const v = {}; M.q(".vorg") && M.q(".vorg").querySelectorAll("[data-vo]").forEach(sl => { if (sl.value) v[nombres[+sl.dataset.vo]] = sl.value; });
+    try { if (DEMO) MEMS.orgMap = v; else { const {error} = await sb.from("ajustes").upsert({clave: "trello_org", valor: v}); if (error) throw error; }
+      SIN.orgMap = v; M.cerrar(); pintarSiniestros(); avisoCoti("Organizadores vinculados.", "ok"); } catch (e) { M.q("#voMsg").textContent = errSin(e); } };
+}
 function trelloDialog() {
   const M = modal(`<h3 style="margin:0">Trello</h3>
     <p class="note" style="margin:6px 0 12px">Con el tablero conectado, cada tarjeta que se crea, mueve, comenta o archiva en Trello se actualiza sola acá en unos segundos. Cada productor ve las tarjetas de su organizador (campo <b>Organizador</b> de la tarjeta).</p>
     <div style="display:flex;flex-direction:column;gap:10px">
       <div class="card" style="padding:12px 14px"><b>1. Conectar el tablero</b><p class="note" style="margin:4px 0 8px">Se hace una sola vez, después de configurar la función en Supabase.</p><button class="btn pri" id="trCon">Conectar con Trello</button></div>
+      <div class="card" style="padding:12px 14px"><b>Vincular organizadores</b><p class="note" style="margin:4px 0 8px">Indicá a qué organizador del padrón corresponde cada nombre del campo "Organizador" del Trello. Así cada productor ve sus siniestros.</p><button class="btn ghost" id="trOrg">Vincular organizadores</button></div>
       <div class="card" style="padding:12px 14px"><b>2. Traer todas las tarjetas</b><p class="note" style="margin:4px 0 8px">Carga o actualiza todas las tarjetas abiertas del tablero. Sirve la primera vez o si algo quedó desfasado.</p><button class="btn ghost" id="trTodo">Sincronizar ahora</button></div>
     </div>
     <p class="note" id="trMsg" style="margin-top:10px"></p>
     <div class="modal-pie"><a href="#" id="trJson" class="note">Importar desde un archivo JSON</a><button class="btn ghost" data-cerrar>Cerrar</button></div>`, 560);
   const msg = (t, ok) => { M.q("#trMsg").innerHTML = `<span style="color:${ok ? "var(--ok)" : "#B42318"}">${t}</span>`; };
+  M.q("#trOrg").onclick = () => { M.cerrar(); vincularOrgs(); };
   M.q("#trJson").onclick = e => { e.preventDefault(); M.cerrar(); importarTrello(); };
   M.q("#trCon").onclick = async () => { M.q("#trCon").disabled = true; msg("Conectando…", true);
     try { const r = await trelloPedir({accion: "conectar"}); msg(`✓ ${r.yaEstaba ? "Ya estaba conectado" : "Conectado"} al tablero “${esc(r.tablero)}”.`, true); } catch (e) { msg(esc(e.message)); } M.q("#trCon").disabled = false; };
@@ -263,6 +287,8 @@ async function prepararArchivo(f) {
     c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
     const b = await new Promise(r => c.toBlob(r, "image/jpeg", .85)); return new File([b], f.name.replace(/\.\w+$/, "") + ".jpg", {type: "image/jpeg"}); } catch (e) { return f; }
 }
+async function orgMapa() { if (DEMO) return MEMS.orgMap || {};
+  try { const {data} = await sb.from("ajustes").select("valor").eq("clave", "trello_org").maybeSingle(); return (data && data.valor) || {}; } catch (e) { return {}; } }
 async function ajustesMail() {
   if (DEMO) return MEMS.ajustes || {};
   const {data} = await sb.from("ajustes").select("valor").eq("clave", "siniestros_mail").maybeSingle(); return (data && data.valor) || {};
@@ -341,8 +367,22 @@ function nuevaDenuncia() {
   };
 }
 
+/* ---------------- consulta (productores): solo lo importante para saber en qué etapa está ---------------- */
+function consultaSiniestro(s) {
+  const fila = (k, v) => `<div class="cs-f"><span>${k}</span><b>${v}</b></div>`;
+  const etapas = SIN_ESTADOS.filter(e => !SIN_CERRADOS.has(e)), i = etapas.indexOf(estadoDe(s));
+  modal(`<h3 style="margin:0 0 4px">${esc(s.asegurado || s.titulo)}</h3>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">${estBadge(s.estado)}${s.tipo ? tipoChip(s.tipo) : ""}</div>
+    <div class="cs-g">${fila("Póliza", esc(s.poliza || "—"))}${fila("N° de siniestro", esc(s.nro_siniestro || "—"))}${fila("Compañía", esc(s.compania || "—"))}${fila("Tipo", esc(tipoTxt(s.tipo) || "—"))}</div>
+    ${i >= 0 ? `<div class="cs-et">${etapas.map((e, k) => `<span class="${k < i ? "ok" : k === i ? "act" : ""}" title="${esc(e)}">${esc(e)}</span>`).join("")}</div>` : ""}
+    <h4 style="margin:16px 0 6px">Novedades</h4>
+    ${(s.notas || []).length ? `<div class="cs-n">${s.notas.map(n => `<div><small class="note">${fCorta(n.f)}</small><p>${esc(n.t).replace(/\n/g, "<br>")}</p></div>`).join("")}</div>` : '<p class="note">Todavía no hay novedades cargadas.</p>'}
+    <div class="modal-pie"><span class="note">Lo gestiona la oficina. Se actualiza solo.</span><button class="btn ghost" data-cerrar>Cerrar</button></div>`, 620);
+}
+
 /* ---------------- ficha ---------------- */
 function fichaSiniestro(s0) {
+  if (soloLectura(s0)) return consultaSiniestro(s0);
   const s = JSON.parse(JSON.stringify(s0)); s.notas = s.notas || []; s.adjuntos = s.adjuntos || []; s.docs = s.docs || []; s.estado = estadoDe(s);
   const nuevo = !s.id;
   const sel = (id, arr, val, vacio) => `<select class="i" id="${id}">${vacio ? `<option value="">${vacio}</option>` : ""}${[...new Set([...(val && !arr.includes(val) ? [val] : []), ...arr])].map(x => `<option${x === val ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>`;

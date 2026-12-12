@@ -163,8 +163,18 @@ Deno.serve(async (req) => {
     }
     if (b.accion === "todo") {
       const tb = await trello(`/boards/${BOARD}`, "GET", { lists: "all", labels: "all", customFields: "true", fields: "name",
-        cards: "open", card_customFieldItems: "true", card_attachments: "true", card_fields: "all" });
-      const acc = await trello(`/boards/${BOARD}/actions`, "GET", { filter: "commentCard", limit: "1000" });
+        cards: "all", card_customFieldItems: "true", card_attachments: "true", card_fields: "all" });
+      // las abiertas y, de las archivadas, solo las de este año (son los cerrados del año)
+      const desde = `${new Date().getFullYear()}-01-01`;
+      // deno-lint-ignore no-explicit-any
+      tb.cards = (tb.cards || []).filter((c: any) => !c.closed || String(c.dateLastActivity || "") >= desde);
+      // comentarios del tablero (de a 1000, hasta 5 páginas)
+      // deno-lint-ignore no-explicit-any
+      let acc: any[] = [], antes = "";
+      for (let i = 0; i < 5; i++) {
+        const pg = await trello(`/boards/${BOARD}/actions`, "GET", { filter: "commentCard", limit: "1000", ...(antes ? { before: antes } : {}) });
+        acc = acc.concat(pg || []); if (!pg || pg.length < 1000) break; antes = pg[pg.length - 1].id;
+      }
       // deno-lint-ignore no-explicit-any
       const porTarjeta: Record<string, any[]> = {}; for (const a of acc || []) { const id = a.data?.card?.id; if (id) (porTarjeta[id] ||= []).push(a); }
       const T0 = tablero(tb);
