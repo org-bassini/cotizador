@@ -67,10 +67,10 @@ const segChip = s => { if (!s.seguimiento) return ""; const d = diasEntre(hoyISO
   return `<span class="due ${cerr ? "ok" : venc ? "venc" : d <= 3 ? "pronto" : ""}" title="Fecha de seguimiento">🕑 ${fCorta(s.seguimiento).slice(0, 5)}</span>`; };
 async function vSiniestrosCasos(v) {
   v.innerHTML = `<div class="ph" style="margin-bottom:6px"><div><h2 class="t" style="margin:0">Siniestros</h2><p class="st" style="margin:4px 0 0">Seguí cada siniestro de tus asegurados: en qué estado está, qué documentación falta y qué se habló.</p></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">${esAdmin() ? '<button class="btn ghost" id="sTrello">Importar de Trello</button><button class="btn ghost" id="sCas">Casillas de mail</button>' : ""}<button class="btn ghost" id="sCsv">⬇ Exportar CSV</button><button class="btn ghost" id="sNuevo">Carga manual</button><button class="btn pri" id="sDen">+ Cargar denuncia</button></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${esAdmin() ? '<button class="btn ghost" id="sTrello">Trello</button><button class="btn ghost" id="sCas">Casillas de mail</button>' : ""}<button class="btn ghost" id="sCsv">⬇ Exportar CSV</button><button class="btn ghost" id="sNuevo">Carga manual</button><button class="btn pri" id="sDen">+ Cargar denuncia</button></div></div>
     <div id="sCont"><p class="note" style="margin-top:16px">Cargando…</p></div>`;
   $("#sNuevo").onclick = () => fichaSiniestro({fecha: hoyISO(), fecha_denuncia: hoyISO(), estado: "Stros informados", tramite: "Denuncia del asegurado", tipo: "", docs: [], notas: [], adjuntos: []});
-  if ($("#sTrello")) $("#sTrello").onclick = importarTrello;
+  if ($("#sTrello")) $("#sTrello").onclick = trelloDialog;
   if ($("#sCas")) $("#sCas").onclick = casillasDialog;
   $("#sDen").onclick = nuevaDenuncia;
   try { [SIN.lista, SIN.pas, SIN.perf, SIN.pad] = await Promise.all([DS.lista(), DI.nombresPAS(), DS.perfiles(), DATA.padron().catch(() => [])]); SIN.pad = padronMapa(SIN.pad || []); }
@@ -152,9 +152,35 @@ function pintarTablero(cont, F, cols) {
     col.ondragover = ev => { ev.preventDefault(); col.classList.add("sobre"); };
     col.ondragleave = () => col.classList.remove("sobre");
     col.ondrop = async ev => { ev.preventDefault(); col.classList.remove("sobre"); const s = SIN.lista.find(x => x.id === arr); arr = null; if (!s || estadoDe(s) === col.dataset.col) return;
+      if (soloLectura(s)) return avisoCoti("Esta tarjeta la gestiona la oficina en Trello.", "err");
       const antes = s.estado; s.estado = col.dataset.col; s.notas = [{f: hoyISO(), t: `Pasó a “${col.dataset.col}”.`}, ...(s.notas || [])]; pintarSiniestros();
-      try { Object.assign(s, await DS.guardar(s)); } catch (er) { s.estado = antes; s.notas.shift(); alert(errSin(er)); pintarSiniestros(); } };
+      try { Object.assign(s, await DS.guardar(s)); trelloMover(s); } catch (er) { s.estado = antes; s.notas.shift(); alert(errSin(er)); pintarSiniestros(); } };
   });
+}
+
+/* ---------------- Trello en vivo: la función trello-sync recibe los avisos de Trello y actualiza los siniestros ---------------- */
+const soloLectura = s => !!s.trello_id && !esAdmin() && s.owner !== PERFIL.id; /* tarjeta del Trello que gestiona la oficina */
+async function trelloPedir(body) { if (DEMO) return {ok: true, tablero: "Seguimiento siniestros (demo)", tarjetas: 0};
+  const {data, error} = await sb.functions.invoke("trello-sync", {body});
+  if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch (e) {} throw new Error(/not found|404/i.test(m) ? "Falta crear la función trello-sync en Supabase." : m); }
+  if (data && data.error) throw new Error(data.error); return data; }
+/* al cambiar el estado en el portal, la tarjeta se mueve de lista en Trello */
+function trelloMover(s) { if (!s.trello_id || DEMO) return; trelloPedir({accion: "mover", trello_id: s.trello_id, estado: estadoDe(s)}).catch(e => avisoCoti("No se pudo mover la tarjeta en Trello: " + esc(e.message), "err")); }
+function trelloDialog() {
+  const M = modal(`<h3 style="margin:0">Trello</h3>
+    <p class="note" style="margin:6px 0 12px">Con el tablero conectado, cada tarjeta que se crea, mueve, comenta o archiva en Trello se actualiza sola acá en unos segundos. Cada productor ve las tarjetas de su organizador (campo <b>Organizador</b> de la tarjeta).</p>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div class="card" style="padding:12px 14px"><b>1. Conectar el tablero</b><p class="note" style="margin:4px 0 8px">Se hace una sola vez, después de configurar la función en Supabase.</p><button class="btn pri" id="trCon">Conectar con Trello</button></div>
+      <div class="card" style="padding:12px 14px"><b>2. Traer todas las tarjetas</b><p class="note" style="margin:4px 0 8px">Carga o actualiza todas las tarjetas abiertas del tablero. Sirve la primera vez o si algo quedó desfasado.</p><button class="btn ghost" id="trTodo">Sincronizar ahora</button></div>
+    </div>
+    <p class="note" id="trMsg" style="margin-top:10px"></p>
+    <div class="modal-pie"><a href="#" id="trJson" class="note">Importar desde un archivo JSON</a><button class="btn ghost" data-cerrar>Cerrar</button></div>`, 560);
+  const msg = (t, ok) => { M.q("#trMsg").innerHTML = `<span style="color:${ok ? "var(--ok)" : "#B42318"}">${t}</span>`; };
+  M.q("#trJson").onclick = e => { e.preventDefault(); M.cerrar(); importarTrello(); };
+  M.q("#trCon").onclick = async () => { M.q("#trCon").disabled = true; msg("Conectando…", true);
+    try { const r = await trelloPedir({accion: "conectar"}); msg(`✓ ${r.yaEstaba ? "Ya estaba conectado" : "Conectado"} al tablero “${esc(r.tablero)}”.`, true); } catch (e) { msg(esc(e.message)); } M.q("#trCon").disabled = false; };
+  M.q("#trTodo").onclick = async () => { M.q("#trTodo").disabled = true; msg("Trayendo las tarjetas…", true);
+    try { const r = await trelloPedir({accion: "todo"}); msg(`✓ Se actualizaron ${ES.n(r.tarjetas)} tarjetas de “${esc(r.tablero)}”.`, true); SIN.lista = await DS.lista(); pintarSiniestros(); } catch (e) { msg(esc(e.message)); } M.q("#trTodo").disabled = false; };
 }
 
 /* ---------------- importar el tablero de Trello (exportado como JSON) ---------------- */
@@ -174,12 +200,13 @@ function trelloASiniestros(b, {archivadas = false} = {}) {
     const sinRV = T.replace(/\b(RV|RE|FW|FWD|RV:)\s*:\s*/g, "");
     let nro = (T.match(/^(\d{3,7})\s*-/) || [])[1] || "";
     const mS = T.match(/STRO\.?\s*(?:N[º°O]\s*)?(\d[\d.\s]{2,8}\d)|SINIESTRO\s+(\d{3}\s?\d{3})\b/); if (!nro && mS) nro = (mS[1] || mS[2]).replace(/[.\s]/g, "");
-    const pol = (T.match(/(?:P[OÓ]LIZA|PZA\.?)\s*(?:N(?:UMERO|°|º)?\s*)?(\d[\d/]{3,})/) || [])[1] || "";
+    const pol = (T.match(/(?:P[OÓ]LIZAS?|PZA\.?)\s*(?:N(?:UMERO|°|º)?\s*)?(\d[\d/]{3,})/) || [])[1] || "";
     const pat = ((T.match(/PATENTE\s+([A-Z0-9]{6,7})/) || [])[1] || (sinRV.replace(/P[OÓ]LIZA.*?\d+/, "").match(PAT) || [])[1] || "").replace(/\s/g, "");
     let aseg = (T.match(/ASEG(?:URADO)?\.?\s+(?:TR\s+)?(.+?)(?:\s*-\s|\s+PATENTE|\s+3RO|$)/) || [])[1] || "";
     if (!aseg) { const p = sinRV.match(/\(([^)]+)\)/); if (p && !PAT.test(p[1]) && !/MERCANTIL|SANCOR|SEGUNDA|CAJA/.test(p[1])) aseg = p[1]; }
     if (!aseg) { const m = sinRV.match(/(?:DENUNCIA(?: SOCIO| ASEGURADO)?|SOCIO|P[OÓ]LIZA\s+[\d/]+)\s+([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ ,.]{3,}?)(?=\s+(?:P[OÓ]LIZA|PATENTE|\d|\(|-|TERCERO)|$)/); if (m) aseg = m[1]; }
     if (!aseg) { const m = sinRV.match(/(?:P[OÓ]LIZA|PZA\.?)\s*[\d/]+\s*-\s*([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ ,.]{2,}?)(?:\s*-|$)/); if (m) aseg = m[1]; }
+  if (!aseg) { const m = sinRV.match(/P[OÓ]LIZAS?\s+[\d/]+(?:\s+Y\s+[\d/]+)*\s+([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ ,.]{3,}?)(?=\s*\(|\s*-|$)/); if (m) aseg = m[1]; }
     aseg = aseg.replace(/^(SOCIO|DENUNCIA|ASEGURADO)\s+/, "").split(" ").filter(w => !/\d/.test(w) && !PAT.test(w) && !/^(PARABRISAS|PARARBRISAS|LUNETA|CRISTAL|PATENTE|DAÑOS?|PARCIALES?)$/.test(w)).join(" ").replace(/[\s,.;-]+$/, "").replace(/\s{2,}/g, " ").trim();
     const campos = {}; for (const it of c.customFieldItems || []) campos[cf[it.idCustomField]] = it.idValue ? cfOpt[it.idValue] : (it.value && (it.value.text || it.value.number || it.value.date)) || "";
     const labs = (c.idLabels || []).map(i => etiq[i]).filter(Boolean);
@@ -187,7 +214,7 @@ function trelloASiniestros(b, {archivadas = false} = {}) {
     const creado = c.id ? new Date(parseInt(c.id.slice(0, 8), 16) * 1000).toISOString().slice(0, 10) : null;
     const comp = campos["Compañía"] || (/^\d{7}$/.test(pol.split("/")[0]) ? "Segurometal" : "");
     const tramite = labs.includes("Reclamos") || /RECLAMO TERCERO|RECLAMO .*TERCERO/.test(T) ? "Reclamo de un tercero" : /TERCERO/.test(T) ? "Reclamo a la compañía del tercero" : "Denuncia del asegurado";
-    return {trello_id: c.id, titulo: tit, asegurado: aseg ? ES.titulo(aseg) : tit, poliza: pol, bien: pat, nro_siniestro: nro, compania: comp, organizador: campos["Organizador"] || "",
+    return {trello_id: c.id, trello_url: c.shortUrl || c.url || "", titulo: tit, asegurado: aseg ? ES.titulo(aseg) : tit, poliza: pol, bien: pat, nro_siniestro: nro, compania: comp, organizador: campos["Organizador"] || "",
       cia_tercero: campos["Aseguradora del 3ro"] || "", tipo, tramite, estado: c.closed ? "Pagado / cerrado" : estDe(listas[c.idList] || "Stros informados"),
       seguimiento: fechaAR(c.due), fecha: dmy(T.match(/FECHA (?:STRO|SINIESTRO)\s*(\d{1,2}\/\d{1,2}\/\d{4})/)?.[1] || "") || null, fecha_denuncia: creado,
       descripcion: String(c.desc || "").replace(/\[cid:[^\]]+\]/g, "").trim().slice(0, 6000),
@@ -321,7 +348,8 @@ function fichaSiniestro(s0) {
   const s = JSON.parse(JSON.stringify(s0)); s.notas = s.notas || []; s.adjuntos = s.adjuntos || []; s.docs = s.docs || []; s.estado = estadoDe(s);
   const nuevo = !s.id;
   const sel = (id, arr, val, vacio) => `<select class="i" id="${id}">${vacio ? `<option value="">${vacio}</option>` : ""}${[...new Set([...(val && !arr.includes(val) ? [val] : []), ...arr])].map(x => `<option${x === val ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
-  const M = modal(`<h3 style="margin:0">${nuevo ? "Nuevo siniestro" : `Siniestro N° ${s.id}`}</h3>${nuevo ? "" : `<p class="note" style="margin:2px 0 0">${esc(s.titulo || s.asegurado)} · ${estBadge(s.estado)}</p>`}
+  const M = modal(`<h3 style="margin:0">${nuevo ? "Nuevo siniestro" : `Siniestro N° ${s.id}`}</h3>${nuevo ? "" : `<p class="note" style="margin:2px 0 0">${esc(s.titulo || s.asegurado)} · ${estBadge(s.estado)}${s.trello_url ? ` · <a href="${esc(s.trello_url)}" target="_blank" rel="noopener">Abrir en Trello ↗</a>` : ""}</p>`}
+    ${soloLectura(s) ? `<div class="msg" style="margin:10px 0 0">Esta tarjeta viene del Trello y la gestiona la oficina: los cambios se hacen allá y se ven acá solos.</div>` : ""}
     <div class="ficha">
       <div class="f2"><label>Estado${sel("zEst", SIN_ESTADOS, s.estado)}</label><label>Fecha de seguimiento<input class="i" type="date" id="zSeg" value="${esc(s.seguimiento || "")}"></label></div>
       <div class="f2"><label>Trámite${sel("zTram", SIN_TRAMITES, s.tramite || "Denuncia del asegurado")}</label><label>N° de siniestro (compañía)<input class="i" id="zNro" value="${esc(s.nro_siniestro || "")}"></label></div>
@@ -398,12 +426,14 @@ function fichaSiniestro(s0) {
     ...(esAdmin() && M.q("#zOwner") && M.q("#zOwner").value ? {owner: M.q("#zOwner").value, organizador: M.q("#zOrg").value.trim()} : {})});
   M.q("#zGuardar").onclick = async () => { leer(); if (!s.asegurado) { M.q("#zAseg").focus(); return; }
     const b = M.q("#zGuardar"); b.disabled = true; b.textContent = "Guardando…";
-    try { const g = await DS.guardar(s); const k = SIN.lista.findIndex(x => x.id === g.id); if (k >= 0) SIN.lista[k] = g; else SIN.lista.unshift(g); M.cerrar(); pintarSiniestros(); }
+    const estAntes = estadoDe(s0);
+    try { const g = await DS.guardar(s); if (g.trello_id && estadoDe(g) !== estAntes) trelloMover(g); const k = SIN.lista.findIndex(x => x.id === g.id); if (k >= 0) SIN.lista[k] = g; else SIN.lista.unshift(g); M.cerrar(); pintarSiniestros(); }
     catch (e) { alert(errSin(e)); b.disabled = false; b.textContent = "Guardar"; } };
   const zm = M.q("#zMail"); if (zm) zm.onclick = async () => { if (!confirm("¿Mandar la denuncia y sus archivos por mail a la compañía?")) return; zm.disabled = true; zm.textContent = "Enviando…";
     try { const r = await enviarMail(s); const g = DEMO ? s : (await sb.from("siniestros").select("*").eq("id", s.id).single()).data; const k = SIN.lista.findIndex(x => x.id === s.id); if (k >= 0) SIN.lista[k] = g;
       M.cerrar(); pintarSiniestros(); avisoCoti(`Mail enviado a ${esc((r.para || []).join(", "))}.`, "ok"); } catch (e) { alert(e.message); zm.disabled = false; zm.textContent = "Enviar mail"; } };
   const bo = M.q("#zBorrar"); if (bo) bo.onclick = async () => { if (!confirm(`¿Eliminar el siniestro N° ${s.id}?`)) return;
     try { await DS.borrar(s); SIN.lista = SIN.lista.filter(x => x.id !== s.id); M.cerrar(); pintarSiniestros(); } catch (e) { alert(errSin(e)); } };
+  if (soloLectura(s)) { ["#zGuardar", "#zBorrar", "#zMail"].forEach(q => { const b = M.q(q); if (b) b.remove(); }); }
   setTimeout(() => M.q("#zAseg").focus(), 50);
 }
