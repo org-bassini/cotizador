@@ -2,7 +2,7 @@
 // Mantiene la sección Siniestros sincronizada con el tablero "Seguimiento siniestros" de Trello.
 //  · Trello la llama (webhook) cada vez que se crea, mueve, edita, comenta o borra una tarjeta → se actualiza ese siniestro.
 //  · Desde el portal (solo la oficina): {accion:"conectar"} crea el webhook, {accion:"todo"} trae todas las tarjetas,
-//    {accion:"mover", trello_id, estado} mueve la tarjeta de lista cuando se cambia el estado en el portal.
+//    (es de una sola vía: Trello → portal. Lo que se cambie en el portal no toca Trello.)
 // Secretos (Supabase → Edge Functions → Secrets): TRELLO_KEY, TRELLO_TOKEN, TRELLO_BOARD (id o link corto del tablero),
 //   TRELLO_SECRET (opcional: verifica que el aviso venga de Trello).
 // Configuración: esta función va con "Verify JWT" APAGADO, porque Trello la llama sin sesión.
@@ -171,14 +171,6 @@ Deno.serve(async (req) => {
       // deno-lint-ignore no-explicit-any
       const n = await guardar(db, (tb.cards || []).map((c: any) => aSiniestro(c, T0, porTarjeta[c.id] || [])), dueno);
       return json({ ok: true, tablero: tb.name, tarjetas: n });
-    }
-    if (b.accion === "mover") {
-      const tb = await trello(`/boards/${BOARD}`, "GET", { lists: "open", fields: "name" });
-      // deno-lint-ignore no-explicit-any
-      const l = (tb.lists || []).find((x: any) => estDe(x.name) === b.estado);
-      if (!l) return json({ error: `En Trello no hay una lista "${b.estado}".` }, 400);
-      await trello(`/cards/${b.trello_id}`, "PUT", { idList: l.id });
-      return json({ ok: true });
     }
     return json({ error: "Pedido desconocido." }, 400);
   } catch (e) {

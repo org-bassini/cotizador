@@ -152,9 +152,9 @@ function pintarTablero(cont, F, cols) {
     col.ondragover = ev => { ev.preventDefault(); col.classList.add("sobre"); };
     col.ondragleave = () => col.classList.remove("sobre");
     col.ondrop = async ev => { ev.preventDefault(); col.classList.remove("sobre"); const s = SIN.lista.find(x => x.id === arr); arr = null; if (!s || estadoDe(s) === col.dataset.col) return;
-      if (soloLectura(s)) return avisoCoti("Esta tarjeta la gestiona la oficina en Trello.", "err");
+      if (soloLectura(s)) return avisoCoti("Este siniestro lo gestiona la oficina: es solo de consulta.", "err");
       const antes = s.estado; s.estado = col.dataset.col; s.notas = [{f: hoyISO(), t: `Pasó a “${col.dataset.col}”.`}, ...(s.notas || [])]; pintarSiniestros();
-      try { Object.assign(s, await DS.guardar(s)); trelloMover(s); } catch (er) { s.estado = antes; s.notas.shift(); alert(errSin(er)); pintarSiniestros(); } };
+      try { Object.assign(s, await DS.guardar(s)); } catch (er) { s.estado = antes; s.notas.shift(); alert(errSin(er)); pintarSiniestros(); } };
   });
 }
 
@@ -164,8 +164,6 @@ async function trelloPedir(body) { if (DEMO) return {ok: true, tablero: "Seguimi
   const {data, error} = await sb.functions.invoke("trello-sync", {body});
   if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch (e) {} throw new Error(/not found|404/i.test(m) ? "Falta crear la función trello-sync en Supabase." : m); }
   if (data && data.error) throw new Error(data.error); return data; }
-/* al cambiar el estado en el portal, la tarjeta se mueve de lista en Trello */
-function trelloMover(s) { if (!s.trello_id || DEMO) return; trelloPedir({accion: "mover", trello_id: s.trello_id, estado: estadoDe(s)}).catch(e => avisoCoti("No se pudo mover la tarjeta en Trello: " + esc(e.message), "err")); }
 function trelloDialog() {
   const M = modal(`<h3 style="margin:0">Trello</h3>
     <p class="note" style="margin:6px 0 12px">Con el tablero conectado, cada tarjeta que se crea, mueve, comenta o archiva en Trello se actualiza sola acá en unos segundos. Cada productor ve las tarjetas de su organizador (campo <b>Organizador</b> de la tarjeta).</p>
@@ -348,8 +346,8 @@ function fichaSiniestro(s0) {
   const s = JSON.parse(JSON.stringify(s0)); s.notas = s.notas || []; s.adjuntos = s.adjuntos || []; s.docs = s.docs || []; s.estado = estadoDe(s);
   const nuevo = !s.id;
   const sel = (id, arr, val, vacio) => `<select class="i" id="${id}">${vacio ? `<option value="">${vacio}</option>` : ""}${[...new Set([...(val && !arr.includes(val) ? [val] : []), ...arr])].map(x => `<option${x === val ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
-  const M = modal(`<h3 style="margin:0">${nuevo ? "Nuevo siniestro" : `Siniestro N° ${s.id}`}</h3>${nuevo ? "" : `<p class="note" style="margin:2px 0 0">${esc(s.titulo || s.asegurado)} · ${estBadge(s.estado)}${s.trello_url ? ` · <a href="${esc(s.trello_url)}" target="_blank" rel="noopener">Abrir en Trello ↗</a>` : ""}</p>`}
-    ${soloLectura(s) ? `<div class="msg" style="margin:10px 0 0">Esta tarjeta viene del Trello y la gestiona la oficina: los cambios se hacen allá y se ven acá solos.</div>` : ""}
+  const M = modal(`<h3 style="margin:0">${nuevo ? "Nuevo siniestro" : `Siniestro N° ${s.id}`}</h3>${nuevo ? "" : `<p class="note" style="margin:2px 0 0">${esc(s.titulo || s.asegurado)} · ${estBadge(s.estado)}${s.trello_url && esAdmin() ? ` · <a href="${esc(s.trello_url)}" target="_blank" rel="noopener">Abrir en Trello ↗</a>` : ""}</p>`}
+    ${soloLectura(s) ? `<div class="msg" style="margin:10px 0 0">Este siniestro lo gestiona la oficina: acá lo podés consultar y se actualiza solo.</div>` : ""}
     <div class="ficha">
       <div class="f2"><label>Estado${sel("zEst", SIN_ESTADOS, s.estado)}</label><label>Fecha de seguimiento<input class="i" type="date" id="zSeg" value="${esc(s.seguimiento || "")}"></label></div>
       <div class="f2"><label>Trámite${sel("zTram", SIN_TRAMITES, s.tramite || "Denuncia del asegurado")}</label><label>N° de siniestro (compañía)<input class="i" id="zNro" value="${esc(s.nro_siniestro || "")}"></label></div>
@@ -426,8 +424,7 @@ function fichaSiniestro(s0) {
     ...(esAdmin() && M.q("#zOwner") && M.q("#zOwner").value ? {owner: M.q("#zOwner").value, organizador: M.q("#zOrg").value.trim()} : {})});
   M.q("#zGuardar").onclick = async () => { leer(); if (!s.asegurado) { M.q("#zAseg").focus(); return; }
     const b = M.q("#zGuardar"); b.disabled = true; b.textContent = "Guardando…";
-    const estAntes = estadoDe(s0);
-    try { const g = await DS.guardar(s); if (g.trello_id && estadoDe(g) !== estAntes) trelloMover(g); const k = SIN.lista.findIndex(x => x.id === g.id); if (k >= 0) SIN.lista[k] = g; else SIN.lista.unshift(g); M.cerrar(); pintarSiniestros(); }
+    try { const g = await DS.guardar(s); const k = SIN.lista.findIndex(x => x.id === g.id); if (k >= 0) SIN.lista[k] = g; else SIN.lista.unshift(g); M.cerrar(); pintarSiniestros(); }
     catch (e) { alert(errSin(e)); b.disabled = false; b.textContent = "Guardar"; } };
   const zm = M.q("#zMail"); if (zm) zm.onclick = async () => { if (!confirm("¿Mandar la denuncia y sus archivos por mail a la compañía?")) return; zm.disabled = true; zm.textContent = "Enviando…";
     try { const r = await enviarMail(s); const g = DEMO ? s : (await sb.from("siniestros").select("*").eq("id", s.id).single()).data; const k = SIN.lista.findIndex(x => x.id === s.id); if (k >= 0) SIN.lista[k] = g;
