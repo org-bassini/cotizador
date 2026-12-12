@@ -86,26 +86,32 @@ function aSiniestro(c: any, T0: Tablero, comentarios: any[]) {
 }
 
 // deno-lint-ignore no-explicit-any
+// deno-lint-ignore no-explicit-any
 async function guardar(db: any, filas: any[], dueno: string) {
   if (!filas.length) return 0;
-  const ids = filas.map((f) => f.trello_id);
-  const { data: hay } = await db.from("siniestros").select("trello_id").in("trello_id", ids);
-  const ya = new Set((hay || []).map((x: { trello_id: string }) => x.trello_id));
-  // las nuevas llevan dueño (la oficina) y la documentación vacía; las que ya están conservan lo cargado en el portal (docs, adjuntos subidos al portal)
-  const nuevas = filas.filter((f) => !ya.has(f.trello_id)).map((f) => ({ ...f, owner: dueno, docs: [] }));
-  const viejas = filas.filter((f) => ya.has(f.trello_id));
-  for (let i = 0; i < nuevas.length; i += 200) { const { error } = await db.from("siniestros").insert(nuevas.slice(i, i + 200)); if (error) throw error; }
-  for (const f of viejas) {
-    const { data: s } = await db.from("siniestros").select("adjuntos, notas").eq("trello_id", f.trello_id).single();
-    // deno-lint-ignore no-explicit-any
-    const propios = ((s && s.adjuntos) || []).filter((a: any) => a.path); /* subidos desde el portal */
+  filas = [...new Map(filas.map((f) => [f.trello_id, f])).values()]; /* sin repetidas */
+  // lo que ya está en el portal (de a 1000 filas): para conservar las notas y archivos cargados acá
+  // deno-lint-ignore no-explicit-any
+  const ya: Record<string, any> = {};
+  if (filas.length === 1) {
+    const { data } = await db.from("siniestros").select("trello_id, owner, adjuntos, notas").eq("trello_id", filas[0].trello_id);
+    for (const x of data || []) ya[x.trello_id] = x;
+  } else {
+    for (let i = 0; ; i += 1000) {
+      const { data, error } = await db.from("siniestros").select("trello_id, owner, adjuntos, notas").not("trello_id", "is", null).range(i, i + 999);
+      if (error) throw error; for (const x of data || []) ya[x.trello_id] = x; if (!data || data.length < 1000) break;
+    }
+  }
+  const unir = (f: any) => { const s = ya[f.trello_id]; if (!s) return { ...f, owner: dueno, docs: [] };
+    const propios = (s.adjuntos || []).filter((a: any) => a.path); /* subidos desde el portal */
     // las notas escritas en el portal se conservan; los comentarios de Trello se reemplazan por los actuales
     const deTrello = new Set(f.notas.map((n: { t: string }) => n.t));
-    // deno-lint-ignore no-explicit-any
-    const notasPortal = ((s && s.notas) || []).filter((n: any) => n.src !== "trello" && !deTrello.has(n.t));
-    const notas = [...notasPortal, ...f.notas].sort((a, b) => String(b.f).localeCompare(String(a.f)));
-    const { error } = await db.from("siniestros").update({ ...f, adjuntos: [...propios, ...f.adjuntos], notas }).eq("trello_id", f.trello_id); if (error) throw error;
-  }
+    const notasPortal = (s.notas || []).filter((n: any) => n.src !== "trello" && !deTrello.has(n.t));
+    return { ...f, owner: s.owner || dueno, adjuntos: [...propios, ...f.adjuntos], notas: [...notasPortal, ...f.notas].sort((a: any, b: any) => String(b.f).localeCompare(String(a.f))) };
+  };
+  const nuevas = filas.filter((f) => !ya[f.trello_id]).map(unir), viejas = filas.filter((f) => ya[f.trello_id]).map(unir);
+  for (let i = 0; i < nuevas.length; i += 200) { const { error } = await db.from("siniestros").upsert(nuevas.slice(i, i + 200), { onConflict: "trello_id" }); if (error) throw error; }
+  for (let i = 0; i < viejas.length; i += 200) { const { error } = await db.from("siniestros").upsert(viejas.slice(i, i + 200), { onConflict: "trello_id" }); if (error) throw error; }
   return filas.length;
 }
 
