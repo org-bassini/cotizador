@@ -65,29 +65,38 @@ function mostrarLink(a, link) {
 function nuevoAcceso(pre) {
   const elegidos = new Set(pre ? [pre] : []);
   const M = modal(`<h3 style="margin:0">Dar acceso a la app</h3>
-    <p class="note" style="margin:6px 0 12px">Buscalo en la cartera. Si figura escrito de distintas formas (por ejemplo en cada compañía), marcá todas.</p>
+    <p class="note" style="margin:6px 0 12px">Buscalo en la cartera y <b>tildá todos los nombres que son esa persona</b> (por ejemplo, cómo figura en cada compañía). Revisá las pólizas de cada uno antes de tildar.</p>
     <label class="buscador">${LUPA}<input class="i" id="naQ" placeholder="Apellido y nombre (mínimo 3 letras)" autocomplete="off"></label>
     <div id="naRes" style="max-height:220px;overflow:auto;margin-top:8px"></div>
     <div id="naSel" class="mt"></div>
-    <div class="ifiltros mt"><label style="flex:2">Nombre para saludarlo<input class="i" id="naNom" placeholder="Ej: Jorge Taarning"></label></div>
+    <div class="ifiltros mt"><label style="flex:2">Nombre para saludarlo<input class="i" id="naNom" placeholder="Nombre y apellido, ej: Guido Bassini"></label></div>
     <div class="ifiltros"><label style="flex:2">Mail (con esto entra)<input class="i" id="naMail" type="email" placeholder="nombre@mail.com"></label><label>WhatsApp<input class="i" id="naTel" placeholder="2983 123456"></label></div>
     <p class="note" id="naMsg"></p>
     <div class="modal-pie"><span></span><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cancelar</button><button class="btn pri" id="naOk">Crear acceso</button></span></div>`, 620);
-  const pSel = () => { M.q("#naSel").innerHTML = elegidos.size ? `<b style="font-size:13px">Elegido:</b> ${[...elegidos].map(n => `<span class="rchip on" style="margin:2px">${esc(n)} <a href="#" data-naq="${esc(n)}" style="color:inherit">✕</a></span>`).join("")}` : "";
-    if (elegidos.size && !M.q("#naNom").value) { const n = [...elegidos][0].split(/\s+/); M.q("#naNom").value = n.length > 1 ? ES.titulo(n.slice(1).join(" ") + " " + n[0]) : ES.titulo(n[0]); } };
+  const pSel = () => { M.q("#naSel").innerHTML = elegidos.size ? `<b style="font-size:13px">Es la misma persona (${elegidos.size} nombre${elegidos.size === 1 ? "" : "s"}):</b> ${[...elegidos].map(n => `<span class="rchip on" style="margin:2px">${esc(n)} <a href="#" data-naq="${esc(n)}" style="color:inherit">✕</a></span>`).join("")}` : "";
+    /* si alguno viene "Apellido, Nombre" (El Norte) se arma solo; si no, lo escribís vos */
+    const coma = [...elegidos].find(n => n.includes(","));
+    if (coma && !M.q("#naNom").value) { const [ap, no] = coma.split(","); M.q("#naNom").value = ES.titulo(no.trim() + " " + ap.trim()); } };
   pSel();
   let t, nb = 0;
   M.q("#naQ").oninput = e => { clearTimeout(t); const q = e.target.value.trim(); if (q.length < 3) { M.q("#naRes").innerHTML = ""; return; }
     t = setTimeout(async () => { const yo = ++nb; M.q("#naRes").innerHTML = '<p class="note">Buscando…</p>';
       let R; try { R = await DATA.buscarAsegurado(q); } catch (er) { M.q("#naRes").innerHTML = `<p class="note">${esc(er.message)}</p>`; return; } if (yo !== nb) return;
-      const g = {}; for (const r of R) { const n = r.datos.t; (g[n] ||= {n, pols: new Set(), cias: new Set()}); g[n].pols.add(r.datos.p); g[n].cias.add(r.compania); }
-      const L = Object.values(g).sort((a, b) => a.n.localeCompare(b.n)).slice(0, 40);
-      M.q("#naRes").innerHTML = L.map(x => `<button type="button" class="vitem" data-nan="${esc(x.n)}"><b>${esc(x.n)}</b> <span class="note">· ${x.pols.size} póliza${x.pols.size === 1 ? "" : "s"} · ${esc([...x.cias].join(", "))}</span></button>`).join("") || '<p class="note">No aparece en la cartera.</p>'; }, 300); };
-  M.q("#naRes").onclick = e => { const b = e.target.closest("[data-nan]"); if (b) { elegidos.add(b.dataset.nan); pSel(); } };
-  M.q("#naSel").onclick = e => { const a = e.target.closest("[data-naq]"); if (a) { e.preventDefault(); elegidos.delete(a.dataset.naq); pSel(); } };
+      /* último mes de cada póliza, agrupado por cómo figura el nombre */
+      const ult = {}; for (const r of R) { const k = r.compania + "|" + r.datos.p; if (!ult[k] || String(r.periodo) > String(ult[k].periodo)) ult[k] = r; }
+      const g = {}; for (const r of Object.values(ult)) { const n = r.datos.t; (g[n] ||= {n, pols: []}).pols.push(r); }
+      ULT = Object.values(g).sort((a, b) => a.n.localeCompare(b.n)).slice(0, 40); pRes(); }, 300); };
+  let ULT = [];
+  const pRes = () => { M.q("#naRes").innerHTML = ULT.map(x => `<label class="naitem${elegidos.has(x.n) ? " on" : ""}"><input type="checkbox" data-nan="${esc(x.n)}"${elegidos.has(x.n) ? " checked" : ""}>
+      <span><b>${esc(x.n)}</b> <span class="note">· ${x.pols.length} póliza${x.pols.length === 1 ? "" : "s"}</span>
+      <small class="note" style="display:block;margin-top:2px">${x.pols.slice(0, 6).map(r => `${esc(r.compania === "Segurometal" ? "SM" : "EN")} ${esc(r.datos.p)} · ${esc(r.datos.r || "")}`).join(" &nbsp;|&nbsp; ")}${x.pols.length > 6 ? ` … y ${x.pols.length - 6} más` : ""}</small></span></label>`).join("") || '<p class="note">No aparece en la cartera.</p>'; };
+  M.q("#naRes").onchange = e => { const b = e.target.closest("[data-nan]"); if (!b) return; b.checked ? elegidos.add(b.dataset.nan) : elegidos.delete(b.dataset.nan); pSel(); pRes(); };
+  M.q("#naSel").onclick = e => { const a = e.target.closest("[data-naq]"); if (a) { e.preventDefault(); elegidos.delete(a.dataset.naq); pSel(); pRes(); } };
   M.q("#naOk").onclick = async () => {
     const nombre = M.q("#naNom").value.trim(), email = M.q("#naMail").value.trim(), telefono = M.q("#naTel").value.trim();
-    if (!elegidos.size) return M.q("#naMsg").textContent = "Elegí al asegurado en la cartera.";
+    if (!elegidos.size) return M.q("#naMsg").textContent = "Tildá al asegurado en la cartera.";
+    if (!confirm(`Vas a darle acceso a ${nombre || [...elegidos][0]} con ${elegidos.size} nombre${elegidos.size === 1 ? "" : "s"} de la cartera:\n\n• ${[...elegidos].join("\n• ")}\n\n¿Son todos la misma persona?`)) return;
+    if (!nombre) { M.q("#naMsg").textContent = "Escribí el nombre para saludarlo (nombre y apellido)."; return M.q("#naNom").focus(); }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return M.q("#naMail").focus();
     M.q("#naOk").disabled = true; M.q("#naMsg").textContent = "Creando el acceso…";
     try { const r = await DAPP.pedir({accion: "crear", nombre: nombre || [...elegidos][0], email, telefono, nombres: [...elegidos]});
