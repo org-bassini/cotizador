@@ -23,17 +23,19 @@ const telWaApp = t => { let n = String(t || "").replace(/\D/g, "").replace(/^0/,
 async function vAppAseg(v) {
   v.innerHTML = `<div class="ph" style="margin-bottom:6px"><div><h2 class="t" style="margin:0">App de asegurados</h2>
       <p class="st" style="margin:4px 0 0">Cada asegurado ve sus pólizas de todas las compañías, sus cuotas y el estado de sus siniestros. Vos le das el acceso y le mandás el link.</p></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn ghost" href="${APP_URL}?demo" target="_blank" rel="noopener">Ver cómo se ve</a><button class="btn pri" id="apNuevo">+ Dar acceso</button></div></div>
-    <div id="apCont"><p class="note" style="margin-top:16px">Cargando…</p></div>`;
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn ghost" href="${APP_URL}?demo" target="_blank" rel="noopener">Ver cómo se ve</a><button class="btn ghost" id="apDocs">📄 Subir documentos</button><button class="btn pri" id="apNuevo">+ Dar acceso</button></div></div>
+    <div id="apCont"><p class="note" style="margin-top:16px">Cargando…</p></div>
+    <div class="card mt" id="apDocsL"></div>`;
   $("#apNuevo").onclick = () => nuevoAcceso();
-  pintarAppAseg();
+  $("#apDocs").onclick = () => subirDocs();
+  pintarAppAseg(); pintarDocsApp();
 }
 async function pintarAppAseg() {
   const c = $("#apCont"); if (!c) return;
   let L; try { L = await DAPP.lista(); } catch (e) { c.innerHTML = `<div class="msg err">${esc(errApp(e))}</div>`; return; }
   const cols = [{t: "Asegurado", v: a => a.nombre, h: a => `<b>${esc(a.nombre || "—")}</b>${(a.nombres || []).length ? `<br><small class="note">Figura como: ${esc(a.nombres.join(" · "))}</small>` : ""}`},
     {t: "Mail", v: a => a.email}, {t: "Teléfono", v: a => a.telefono || ""},
-    {t: "Último ingreso", v: a => a.ultimo || "", h: a => a.ultimo ? fCorta(a.ultimo) : '<span class="note">Todavía no entró</span>'},
+    {t: "Último ingreso", v: a => a.ultimo || "", h: a => a.ultimo ? fCorta(new Date(a.ultimo).toLocaleDateString("sv-SE")) : '<span class="note">Todavía no entró</span>'},
     {t: "Estado", v: a => a.activo ? 1 : 0, h: a => a.activo ? '<span class="res ok">Activo</span>' : '<span class="res">De baja</span>'},
     {t: "", v: () => "", h: a => `${a.activo ? `<button class="lnk" data-aedit="${a.id}">Editar</button> &nbsp; ` : ""}<button class="lnk" data-alink="${a.id}">${a.activo ? "Link nuevo" : "Reactivar"}</button>${a.activo ? ` &nbsp; <button class="lnk" data-abaja="${a.id}" style="color:#B42318">Dar de baja</button>` : ""}`}];
   c.innerHTML = `<div class="card mt"><div class="kpis k2" style="margin-bottom:12px">
@@ -121,4 +123,125 @@ function nuevoAcceso(pre, ed) {
   };
   if (ed && elegidos.size) { const ap = [...elegidos][0].split(/[ ,]+/)[0]; if (ap.length >= 3) { M.q("#naQ").value = ap; M.q("#naQ").dispatchEvent(new Event("input")); } }
   setTimeout(() => M.q("#naQ").focus(), 50);
+}
+
+/* =========================================================
+   Documentos de las pólizas (PDF): la oficina los sube y el asegurado los ve en la app.
+   Se guardan en el bucket "documentos" como SM/<póliza>/… o EN/<póliza>/… (docs.sql en el repo miseguro).
+   ========================================================= */
+const DOC_TIPOS = {poliza: "Póliza", certificado: "Certificado de cobertura", cupon: "Cupones de pago", endoso: "Endoso"};
+const CIA_DOC = {SM: "Segurometal", EN: "El Norte"};
+const MEMDOC = [];
+const errDoc = e => /app_docs|polizas_vigentes|documentos|bucket|does not exist|schema cache/i.test(e.message || "") ? "Falta correr en Supabase el archivo docs.sql de Mi Seguro." : (e.message || String(e));
+const DDOC = {
+  _vig: null,
+  /* pólizas de la última cartera de cada compañía: clave "SM/12345" → {cia, p, t, r} */
+  async vigentes() { if (this._vig) return this._vig; let L;
+    if (DEMO) { const ult = {}; MEM.registros.filter(r => r.tipo === "cartera").forEach(r => { if (!ult[r.compania] || r.periodo > ult[r.compania]) ult[r.compania] = r.periodo; });
+      L = MEM.registros.filter(r => r.tipo === "cartera" && r.periodo === ult[r.compania]).map(r => ({cia: r.compania === "Segurometal" ? "SM" : "EN", p: r.datos.p, t: r.datos.t, r: r.datos.r})); }
+    else { L = []; for (let i = 0; ; i += 1000) { const {data, error} = await sb.rpc("polizas_vigentes").range(i, i + 999); if (error) throw error; L.push(...data); if (data.length < 1000) break; } }
+    const m = new Map(); L.forEach(x => m.set(x.cia + "/" + x.p, x)); return (this._vig = m); },
+  async lista() { if (DEMO) return MEMDOC.slice(); return traerTodo("app_docs", "*", q => q.order("creado", {ascending: false})); },
+  async subir(it) { const path = `${it.cia}/${it.pol}/${Date.now()}-${it.tipo}-${Math.random().toString(36).slice(2, 7)}.pdf`;
+    const fila = {cia: it.cia, poliza: it.pol, tipo: it.tipo, nombre: it.file.name, asegurado: it.aseg || "", path};
+    if (DEMO) { MEMDOC.unshift(Object.assign({id: path, creado: new Date().toISOString()}, fila)); return path; }
+    const {error} = await sb.storage.from("documentos").upload(path, it.file, {contentType: "application/pdf"}); if (error) throw error;
+    const {error: e2} = await sb.from("app_docs").insert(fila); if (e2) { await sb.storage.from("documentos").remove([path]); throw e2; } return path; },
+  async borrar(docs) { if (!docs.length) return; if (DEMO) { docs.forEach(d => { const i = MEMDOC.indexOf(d); if (i >= 0) MEMDOC.splice(i, 1); }); return; }
+    await sb.storage.from("documentos").remove(docs.map(d => d.path));
+    const {error} = await sb.from("app_docs").delete().in("id", docs.map(d => d.id)); if (error) throw error; },
+  async ver(d) { if (DEMO) return alert("En la demostración no se guardan archivos."); const w = window.open("", "_blank");
+    const {data, error} = await sb.storage.from("documentos").createSignedUrl(d.path, 600); if (error) { if (w) w.close(); return alert(error.message); } if (w) w.location = data.signedUrl; else open(data.signedUrl); }
+};
+
+/* leer el PDF y adivinar compañía, póliza y tipo de documento */
+async function leerDoc(file, VIG) {
+  const it = {file, cia: "", pol: "", tipo: "", aseg: "", ok: false};
+  let txt = "", p1 = "";
+  try { const lib = await cargarPdfjs(), pdf = await lib.getDocument({data: await file.arrayBuffer()}).promise;
+    for (let i = 1; i <= Math.min(pdf.numPages, 6); i++) { const t = (await (await pdf.getPage(i)).getTextContent()).items.map(x => x.str).join(" "); txt += " " + t; if (i === 1) p1 = t; } } catch (e) { it.err = "No se pudo leer el PDF"; }
+  const fn = file.name, T = normTxt(txt), P1 = normTxt(p1 + " " + fn);
+  it.cia = /segurometal/i.test(txt + fn) ? "SM" : /el norte|norte seguros|elnorte/i.test(txt + fn) ? "EN" : "";
+  it.tipo = /cupon|talon de pago|codigo de barras|pago facil|rapipago|cobro express/.test(P1) ? "cupon"
+    : /certificado|mercosur|tarjeta de circulacion|constancia de cobertura|constancia de seguro/.test(P1) ? "certificado"
+    : /\bendoso\b|suplemento/.test(normTxt(fn)) || /\bendoso n|\bendoso:|tipo de endoso/.test(P1) ? "endoso" : "poliza";
+  /* números del archivo y del texto que coinciden con una póliza vigente */
+  const nums = new Set(); const add = s => { const n = String(s).replace(/\D/g, "").replace(/^0+/, ""); if (n.length >= 3) nums.add(n); };
+  for (const m of (fn + " " + txt).matchAll(/\d[\d.\-\/ ]{2,}\d|\d{3,}/g)) { add(m[0]); m[0].split(/[.\-\/ ]/).forEach(add); }
+  const cands = []; for (const n of nums) for (const c of it.cia ? [it.cia] : ["SM", "EN"]) { const v = VIG.get(c + "/" + n); if (v) cands.push(v); }
+  /* si hay varias, la que tiene el apellido del asegurado en el texto */
+  const ape = v => normTxt(v.t).split(/[ ,]+/).filter(w => w.length > 2);
+  const puntos = v => ape(v).filter(w => T.includes(w)).length * 10 + String(v.p).length;
+  cands.sort((a, b) => puntos(b) - puntos(a));
+  if (cands[0]) { it.cia = cands[0].cia; it.pol = cands[0].p; it.aseg = cands[0].t; it.rama = cands[0].r; it.ok = true; }
+  return it;
+}
+
+function subirDocs() {
+  let ITEMS = [], VIG = null;
+  const M = modal(`<h3 style="margin:0">Subir documentos para la app</h3>
+    <p class="note" style="margin:6px 0 12px">Soltá los PDF tal cual los bajás de la compañía (pólizas, certificados de cobertura, cupones, endosos). El portal reconoce de qué póliza es cada uno: revisalo antes de subir. El asegurado los ve en Mi Seguro, en la póliza que corresponde.</p>
+    <div class="drop" id="dDrop" style="padding:22px"><b>Arrastrá los PDF acá</b><br><span style="color:var(--gris);font-size:14px">o tocá para elegirlos · podés soltar muchos juntos</span><input type="file" id="dFile" accept=".pdf,application/pdf" multiple hidden></div>
+    <div id="dLista" class="mt"></div>
+    <label class="note" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="dRee" checked> Reemplazar la póliza, el certificado o los cupones anteriores de esa misma póliza (los endosos se suman)</label>
+    <p class="note" id="dMsg"></p>
+    <div class="modal-pie"><span></span><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cancelar</button><button class="btn pri" id="dOk" disabled>Subir</button></span></div>`, 820);
+  const pintar = () => {
+    const okN = ITEMS.filter(x => x.cia && x.pol && x.tipo && !x.hecho).length;
+    M.q("#dOk").disabled = !okN; M.q("#dOk").textContent = okN ? `Subir ${okN} documento${okN === 1 ? "" : "s"}` : "Subir";
+    M.q("#dLista").innerHTML = ITEMS.length ? `<div class="tabla-wrap"><table class="tabla"><thead><tr><th>Archivo</th><th>Compañía</th><th>Póliza</th><th>Documento</th><th></th></tr></thead><tbody>${ITEMS.map((x, i) => `<tr${x.hecho ? ' style="opacity:.5"' : ""}>
+      <td style="max-width:200px;word-break:break-all"><small>${esc(x.file.name)}</small>${x.leyendo ? '<br><small class="note">Leyendo…</small>' : ""}</td>
+      <td><select class="i" data-k="cia" data-i="${i}" style="min-width:110px"><option value="">—</option>${Object.entries(CIA_DOC).map(([k, v]) => `<option value="${k}"${x.cia === k ? " selected" : ""}>${v}</option>`).join("")}</select></td>
+      <td><input class="i" data-k="pol" data-i="${i}" value="${esc(x.pol)}" style="width:110px" inputmode="numeric">
+        <br><small style="color:${x.pol && x.cia && VIG && VIG.get(x.cia + "/" + x.pol) ? "var(--ok)" : "#B42318"}">${x.leyendo ? "" : !x.pol ? "⚠ No la encontré: escribila" : VIG && VIG.get(x.cia + "/" + x.pol) ? "✓ " + esc(VIG.get(x.cia + "/" + x.pol).t) + " · " + esc(VIG.get(x.cia + "/" + x.pol).r || "") : "⚠ No está en la cartera vigente"}</small></td>
+      <td><select class="i" data-k="tipo" data-i="${i}">${Object.entries(DOC_TIPOS).map(([k, v]) => `<option value="${k}"${x.tipo === k ? " selected" : ""}>${v}</option>`).join("")}</select></td>
+      <td>${x.hecho ? "✓ Subido" : x.error ? `<small style="color:#B42318">${esc(x.error)}</small>` : `<button class="lnk" data-qi="${i}" title="Sacar">✕</button>`}</td></tr>`).join("")}</tbody></table></div>` : ""; };
+  const agregar = async files => {
+    files = [...files].filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf"); if (!files.length) return;
+    M.q("#dMsg").textContent = "";
+    try { VIG = VIG || await DDOC.vigentes(); } catch (e) { M.q("#dMsg").textContent = errDoc(e); return; }
+    const nuevos = files.map(f => ({file: f, cia: "", pol: "", tipo: "poliza", leyendo: true})); ITEMS.push(...nuevos); pintar();
+    for (const n of nuevos) { const r = await leerDoc(n.file, VIG); Object.assign(n, r, {leyendo: false}); pintar(); }
+  };
+  const drop = M.q("#dDrop"), inp = M.q("#dFile");
+  drop.onclick = () => inp.click(); inp.onchange = () => { agregar(inp.files); inp.value = ""; };
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); }; drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); agregar(e.dataTransfer.files); };
+  M.q("#dLista").onchange = M.q("#dLista").oninput = e => { const el = e.target.closest("[data-k]"); if (!el) return; const x = ITEMS[+el.dataset.i];
+    x[el.dataset.k] = el.dataset.k === "pol" ? el.value.replace(/\D/g, "").replace(/^0+/, "") : el.value;
+    const v = VIG && VIG.get(x.cia + "/" + x.pol); x.aseg = v ? v.t : "";
+    if (e.type === "change") pintar(); else { M.q("#dOk").disabled = !ITEMS.some(y => y.cia && y.pol && !y.hecho); } };
+  M.q("#dLista").onclick = e => { const b = e.target.closest("[data-qi]"); if (b) { ITEMS.splice(+b.dataset.qi, 1); pintar(); } };
+  M.q("#dOk").onclick = async () => {
+    const L = ITEMS.filter(x => x.cia && x.pol && x.tipo && !x.hecho), raros = L.filter(x => !VIG.get(x.cia + "/" + x.pol));
+    if (raros.length && !confirm(`${raros.length} documento${raros.length === 1 ? " es" : "s son"} de pólizas que no están en la última cartera publicada (${raros.map(x => x.pol).join(", ")}). El asegurado los va a ver recién cuando la póliza aparezca en la cartera.\n\n¿Subir igual?`)) return;
+    M.q("#dOk").disabled = true; const ree = M.q("#dRee").checked;
+    let viejos = []; if (ree) { try { viejos = await DDOC.lista(); } catch (e) { M.q("#dMsg").textContent = errDoc(e); M.q("#dOk").disabled = false; return; } }
+    let ok = 0;
+    for (const x of L) { M.q("#dMsg").textContent = `Subiendo ${ok + 1} de ${L.length}…`;
+      try { const path = await DDOC.subir(x); x.hecho = true; ok++;
+        if (ree && x.tipo !== "endoso") await DDOC.borrar(viejos.filter(d => d.cia === x.cia && d.poliza === x.pol && d.tipo === x.tipo && d.path !== path)); }
+      catch (e) { x.error = errDoc(e); } pintar(); }
+    M.q("#dMsg").textContent = `Listo: se subieron ${ok} de ${L.length}.`; pintarDocsApp();
+    if (ok === L.length && ITEMS.every(x => x.hecho)) { M.cerrar(); avisoCoti(`Se subieron ${ok} documento${ok === 1 ? "" : "s"}. Los asegurados ya los ven en Mi Seguro.`, "ok"); }
+  };
+}
+
+let DOCQ = "";
+async function pintarDocsApp() {
+  const c = $("#apDocsL"); if (!c) return;
+  let L; try { L = await DDOC.lista(); } catch (e) { c.innerHTML = `<h3 style="margin:0 0 6px">Documentos subidos</h3><p class="note">${esc(errDoc(e))}</p>`; return; }
+  const filtrar = () => L.filter(d => !DOCQ || coincide(d.asegurado + " " + d.poliza, DOCQ));
+  const cols = [{t: "Asegurado", v: d => d.asegurado || ""}, {t: "Compañía", v: d => CIA_DOC[d.cia] || d.cia}, {t: "Póliza", v: d => d.poliza},
+    {t: "Documento", v: d => DOC_TIPOS[d.tipo] || d.tipo}, {t: "Subido", v: d => d.creado, h: d => fCorta(new Date(d.creado).toLocaleDateString("sv-SE"))},
+    {t: "", v: () => "", h: d => `<button class="lnk" data-dver="${esc(d.id)}">Ver</button> &nbsp; <button class="lnk" data-dbor="${esc(d.id)}" style="color:#B42318">Borrar</button>`}];
+  c.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h3 style="margin:0">Documentos subidos <span class="note" style="font-weight:400">· ${ES.n(L.length)}</span></h3>
+      ${L.length ? `<label class="buscador" style="max-width:320px">${LUPA}<input class="i" id="dQ" placeholder="Buscar asegurado o póliza" value="${esc(DOCQ)}"></label>` : ""}</div>
+    ${L.length ? '<div id="dTabla"></div>' : '<p class="note" style="margin:0">Todavía no subiste documentos. Tocá “📄 Subir documentos”.</p>'}`;
+  const tabla = () => tablaOrden($("#dTabla"), "app-docs", cols, filtrar(), {def: 4, dirDef: -1, porPag: 25});
+  if (L.length) { tabla(); let t; $("#dQ").oninput = e => { clearTimeout(t); t = setTimeout(() => { DOCQ = e.target.value; tabla(); }, 250); }; }
+  c.onclick = async e => { const v = e.target.closest("[data-dver]"), b = e.target.closest("[data-dbor]");
+    if (v) DDOC.ver(L.find(d => d.id === v.dataset.dver));
+    if (b) { const d = L.find(x => x.id === b.dataset.dbor); if (!confirm(`¿Borrar ${DOC_TIPOS[d.tipo]} de la póliza ${d.poliza}${d.asegurado ? " (" + d.asegurado + ")" : ""}? El asegurado deja de verlo.`)) return;
+      try { await DDOC.borrar([d]); pintarDocsApp(); } catch (er) { alert(errDoc(er)); } } };
 }
