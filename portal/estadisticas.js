@@ -491,6 +491,8 @@ async function traerTodo(tabla, cols, filtro = x => x) { /* cuenta y trae las p�
 const normTxt = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 /* clave de asegurado: el mismo nombre con o sin coma, acentos o mayúsculas es la misma persona */
 const kA = t => normTxt(t);
+/* misma persona aunque cambie el orden o la coma: "Carrasco, Nelson Abel" = "NELSON ABEL CARRASCO" */
+const kP = t => normTxt(String(t || "").replace(/^\s*\d+\s*[-.:]?\s*/, "")).split(" ").filter(Boolean).sort().join(" ");
 const coincide = (texto, q) => { const n = normTxt(texto); return normTxt(q).split(" ").filter(Boolean).every(w => n.includes(w)); };
 const DATA = {
   async padron() {
@@ -777,12 +779,19 @@ DATA.resumenAseg = async function () {
   }
   try { return await traerTodo("asegurados_mes", "periodo,compania,tipo,codigo_productor,asegurados"); } catch (e) { return null; }
 };
+/* contra qué cartera se compara cada compañía (la última subida hasta ese mes) */
+const bajasBase = per => ["Segurometal", "El Norte"].map(c => { const m = EST.reps.filter(r => r.tipo === "cartera" && r.compania === c && per10(r.periodo) <= per).map(r => per10(r.periodo)).sort().reverse()[0];
+  return `${c} ${m ? ES.mesCorto(m) : "sin cartera"}${m && m < per ? ' <span style="color:#B54708">(falta subir ' + ES.mesCorto(per) + ")</span>" : ""}`; }).join(" · ");
 DATA.bajas = async function (per) {
   if (DEMO) {
     const vis = MEM.registros.filter(r => r.tipo === "cartera" && (esAdmin() || (PERFIL.codigos || []).includes(r.codigo_productor)));
-    const desde = mesIA(per), act = new Set(vis.filter(r => r.periodo === per).map(r => r.datos.t)), ult = {};
-    for (const r of vis) if (r.periodo < per && r.periodo >= desde && !act.has(r.datos.t) && (!ult[r.datos.t] || ult[r.datos.t] < r.periodo)) ult[r.datos.t] = r.periodo;
-    const g = {}; for (const r of vis) if (ult[r.datos.t] === r.periodo) { const k = [r.datos.t, r.compania, r.codigo_productor].join("|");
+    /* cada compañía contra su última cartera; baja = no figura en NINGUNA compañía */
+    const ultC = {}; for (const r of vis) if (r.periodo <= per && (!ultC[r.compania] || r.periodo > ultC[r.compania])) ultC[r.compania] = r.periodo;
+    const desde = mesIA(per), act = new Set(vis.filter(r => r.periodo === ultC[r.compania]).map(r => kP(r.datos.t))), ult = {};
+    const actW = [...act].map(k => k.split(" ")).filter(w => w.length >= 2);
+    const sigue = k => act.has(k) || (k.split(" ").length >= 2 && actW.some(w => { const h = k.split(" "); return h.every(x => w.includes(x)) || w.every(x => h.includes(x)); }));
+    for (const r of vis) { const k = kP(r.datos.t); if (r.periodo < ultC[r.compania] && r.periodo >= desde && !sigue(k) && (!ult[k] || ult[k] < r.periodo)) ult[k] = r.periodo; }
+    const g = {}; for (const r of vis) if (ult[kP(r.datos.t)] === r.periodo) { const k = [r.datos.t, r.compania, r.codigo_productor].join("|");
       const x = g[k] || (g[k] = {asegurado: r.datos.t, ultimo_mes: r.periodo, compania: r.compania, codigo_productor: r.codigo_productor, p: new Set(), r: new Set(), vence: ""});
       x.p.add(r.datos.p); x.r.add(r.datos.r); if ((r.datos.h || "") > x.vence) x.vence = r.datos.h; }
     return Object.values(g).map(x => Object.assign(x, {polizas: [...x.p].join(", "), ramas: [...x.r].join(", ")}));
@@ -1385,7 +1394,7 @@ async function pintarTab() {
       const mesesB = [...new Set(L.map(b => b.ultimo_mes))].sort().reverse();
       const fm = EST.bajaMes && mesesB.includes(EST.bajaMes) ? EST.bajaMes : "";
       const ag = {}; for (const b of L.filter(b => !fm || b.ultimo_mes === fm)) { /* una fila por asegurado, aunque tuviera pólizas en las dos compañías */
-        const x = ag[b.asegurado] || (ag[b.asegurado] = {asegurado: b.asegurado, ultimo_mes: b.ultimo_mes, cods: new Set(), p: [], r: new Set(), vence: ""});
+        const x = ag[kP(b.asegurado)] || (ag[kP(b.asegurado)] = {asegurado: b.asegurado, ultimo_mes: b.ultimo_mes, cods: new Set(), p: [], r: new Set(), vence: ""});
         x.cods.add(b.codigo_productor); x.p.push(b.polizas); String(b.ramas).split(", ").forEach(n => x.r.add(n)); if ((b.vence || "") > x.vence) x.vence = b.vence; }
       const Lf0 = Object.values(ag).map(x => Object.assign(x, {polizas: x.p.join(", "), ramas: [...x.r].join(", "), cod: [...x.cods][0]}));
       const O = opoPreparar("bajas", Lf0, b => { const r1 = [...b.r][0] || "Automotor", k = (typeof RAMA_COT !== "undefined" && RAMA_COT[r1]) || "auto";
@@ -1397,7 +1406,7 @@ async function pintarTab() {
       sub.innerHTML = `<div class="card mt"><div class="ph"><h3>Bajas · ${ES.n(Lf0.length)} asegurados</h3><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
           <label class="note" style="margin:0">Se fueron después de <select class="i" id="bjMes" style="width:auto;display:inline-block;padding:6px 10px"><option value="">Todos los meses</option>${mesesB.map(m => `<option value="${m}"${m === fm ? " selected" : ""}>${ES.mesCorto(m)}</option>`).join("")}</select></label>${O.sel}
           <button class="btn ghost" id="csvBaj">⬇ Exportar CSV</button></div></div>
-        <p class="note" style="margin:0 0 8px">Asegurados que tuvieron póliza en los últimos 12 meses y no tienen ninguna en ${ES.mesCorto(per)}.</p><div id="bjTabla"></div></div>`;
+        <p class="note" style="margin:0 0 8px">Asegurados que tuvieron póliza en los últimos 12 meses y hoy no tienen ninguna <b>en ninguna compañía</b> (si siguen en la otra, no son baja). Se compara con la última cartera de cada una: ${bajasBase(per)}.</p><div id="bjTabla"></div></div>`;
       const filtradaB = tablaConBusca($("#bjTabla"), "bajas", cols, Lf, b => b.asegurado, b => b.polizas, {def: cols.length - 3, dirDef: -1});
       opoEnganchar(sub, "bajas");
       $("#bjMes").onchange = e => { EST.bajaMes = e.target.value; pintarTab(); };
