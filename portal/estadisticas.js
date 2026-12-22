@@ -1093,8 +1093,36 @@ function textoMejora(m, dest) {
     `Aprovechando la renovación, revisamos tu seguro\n✅ Hoy tenés: *${COB_TXT[m.actual] || m.cod || "tu cobertura actual"}*\n➕ Podrías sumar: *${cobSuma(m.actual, dest.g)}*\n\n` +
     `Si te parece, te armo una cotización para que puedas comparar cobertura y precios 🙌`;
 }
+/* ---------- mensaje para recuperar una baja: se le ofrece cotizar de nuevo ---------- */
+const RAMA_MSG = [[/automotor|^auto/i, "auto", "🚗"], [/moto/i, "moto", "🏍️"], [/hogar|combinado familiar|vivienda/i, "hogar", "🏠"], [/comercio|integral/i, "comercio", "🏪"],
+  [/accidente/i, "accidentes personales", "🛡️"], [/vida/i, "vida", "🛡️"], [/transporte|cami[oó]n/i, "camión", "🚚"], [/agro|cosecha|granizo/i, "campo", "🌾"]];
+const ramaMsg = r => { const x = RAMA_MSG.find(([re]) => re.test(r)); return x ? [x[1], x[2]] : [String(r || "").toLowerCase(), "🛡️"]; };
+const listaY = a => a.length <= 1 ? (a[0] || "") : a.slice(0, -1).join(", ") + " y " + a[a.length - 1];
+function textoBaja(aseg, ramas) {
+  const rs = [...new Map(ramas.filter(Boolean).map(r => ramaMsg(r)).map(x => [x[0], x])).values()];
+  const nom = typeof nombreSaludo === "function" ? nombreSaludo([aseg]) : primerNombre(aseg);
+  return `¡Hola ${nom || ""}! ¿Cómo estás? Te escribimos de Organización Bassini. 👋\n\n` +
+    `Vemos que ya no tenés más ${rs.length > 1 ? "tus seguros" : "tu seguro"}${rs.length ? " de " + listaY(rs.map(x => x[0])) : ""} con nosotros, y queríamos ofrecerte una *cotización nueva, sin compromiso*.\n\n` +
+    `Solo respondenos este mensaje y te la pasamos en el día. ${(rs[0] || [])[1] || "🛡️"}\n\n¡Saludos!`;
+}
+/* el teléfono lo tenemos solo si figuró en algún reporte de deuda */
+const telDeuda = aseg => { try { const r = (typeof DEU !== "undefined" && DEU.L || []).find(x => x.datos.tel && kA(x.datos.t) === kA(aseg)); return r ? r.datos.tel : ""; } catch (e) { return ""; } };
+function msgSimple(tipo, clave, i) {
+  const M = modal(`<h3 style="margin:0">Mensaje para ${esc(i.asegurado)}</h3><p class="note" style="margin:4px 0 12px">${i.tel ? "📞 " + esc(i.tel) : "Sin teléfono: elegí el contacto en WhatsApp."}${i.det ? " · " + esc(i.det) : ""}</p>
+    <p class="note" style="margin:0 0 4px">Podés corregirlo antes de mandarlo</p><textarea class="i" id="wTxt" rows="10" style="display:block;width:100%;box-sizing:border-box;min-height:220px;font-size:14px;line-height:1.45;resize:vertical"></textarea>
+    <div class="modal-pie"><span class="note" id="wOk"></span><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cerrar</button><button class="btn ghost" id="wWa">Abrir WhatsApp</button><button class="btn pri" id="wCopiar">Copiar mensaje</button></span></div>`, 600);
+  M.q("#wTxt").value = i.texto;
+  /* al mandarlo, si estaba "Sin contactar" pasa a "Contactado" */
+  const contactado = () => { if (opoEst(tipo, clave) === "Sin contactar") opoMarcar(tipo, clave, {estado: "Contactado"}).catch(() => {}); };
+  M.q("#wCopiar").onclick = async () => { const t = M.q("#wTxt").value;
+    try { await navigator.clipboard.writeText(t); } catch (e) { M.q("#wTxt").select(); document.execCommand("copy"); }
+    M.q("#wOk").textContent = "✓ Copiado. Pegalo en el chat del asegurado."; contactado(); };
+  M.q("#wWa").onclick = () => { const n = typeof telWa === "function" ? telWa(i.tel) : "";
+    window.open(`https://api.whatsapp.com/send?${n ? "phone=" + n + "&" : ""}text=` + encodeURIComponent(M.q("#wTxt").value.normalize("NFC")), "_blank"); contactado(); };
+}
 function msgDialog(tipo, clave) {
-  const i = EST.opoRows[tipo].get(clave); if (!i || !i.msg) return; const m = i.msg;
+  const i = EST.opoRows[tipo].get(clave); if (i && i.texto) return msgSimple(tipo, clave, i);
+  if (!i || !i.msg) return; const m = i.msg;
   const M = modal(`<h3 style="margin:0">Mensaje para ${esc(i.asegurado)}</h3><p class="note" style="margin:4px 0 12px">${esc(i.det || "")}</p>
     <p class="note" style="margin:0 0 10px">Se ofrece la mejor cobertura posible: <b>${esc(m.am[0].txt)}</b></p>
     <p class="note" style="margin:0 0 4px">Podés corregirlo antes de copiarlo</p><textarea class="i" id="wTxt" rows="13" style="display:block;width:100%;box-sizing:border-box;min-height:280px;font-size:14px;line-height:1.45;resize:vertical"></textarea>
@@ -1398,7 +1426,9 @@ async function pintarTab() {
         x.cods.add(b.codigo_productor); x.p.push(b.polizas); String(b.ramas).split(", ").forEach(n => x.r.add(n)); if ((b.vence || "") > x.vence) x.vence = b.vence; }
       const Lf0 = Object.values(ag).map(x => Object.assign(x, {polizas: x.p.join(", "), ramas: [...x.r].join(", "), cod: [...x.cods][0]}));
       const O = opoPreparar("bajas", Lf0, b => { const r1 = [...b.r][0] || "Automotor", k = (typeof RAMA_COT !== "undefined" && RAMA_COT[r1]) || "auto";
-        return {clave: kA(b.asegurado), asegurado: b.asegurado, cod: b.cod, rama: (COT_CFG[k] || {}).rama || r1, k, op: "Nuevo", det: `se fue después de ${ES.mesCorto(b.ultimo_mes)} · tenía ${b.ramas}`}; }), Lf = O.L;
+        return {clave: kA(b.asegurado), asegurado: b.asegurado, cod: b.cod, rama: (COT_CFG[k] || {}).rama || r1, k, op: "Nuevo", det: `se fue después de ${ES.mesCorto(b.ultimo_mes)} · tenía ${b.ramas}`,
+          texto: textoBaja(b.asegurado, [...b.r]), tel: telDeuda(b.asegurado)}; }), Lf = O.L;
+      { const hEst = O.col.h; O.col.h = f => hEst(f) + `<br><button type="button" class="lnk wa" data-msg="${esc(f._opo)}">💬 Mensaje</button>`; }
       const cols = [{t: "Asegurado", v: b => b.asegurado, h: b => `<b>${esc(b.asegurado)}</b>`}, {t: "Productor", v: b => [...b.cods].map(prodTxt).join(", ")},
         ...(esAdmin() ? [{t: "Organizador", v: b => [...new Set([...b.cods].map(k => infoCod(k).organizador))].join(", ")}] : []),
         {t: "Último mes con movimiento", v: b => b.ultimo_mes, h: b => ES.mesCorto(b.ultimo_mes)},
