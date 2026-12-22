@@ -1103,7 +1103,7 @@ function textoBaja(aseg, ramas) {
   const nom = typeof nombreSaludo === "function" ? nombreSaludo([aseg]) : primerNombre(aseg);
   return `¡Hola ${nom || ""}! ¿Cómo estás? Te escribimos de Organización Bassini. 👋\n\n` +
     `Vemos que ya no tenés más ${rs.length > 1 ? "tus seguros" : "tu seguro"}${rs.length ? " de " + listaY(rs.map(x => x[0])) : ""} con nosotros, y queríamos ofrecerte una *cotización nueva, sin compromiso*.\n\n` +
-    `Solo respondenos este mensaje y te la pasamos en el día. ${(rs[0] || [])[1] || "🛡️"}\n\n¡Saludos!`;
+    `Solo respondenos este mensaje y te la pasamos en el día. ${(rs[0] || [])[1] || "🛡️"}`;
 }
 /* el teléfono lo tenemos solo si figuró en algún reporte de deuda */
 const telDeuda = aseg => { try { const r = (typeof DEU !== "undefined" && DEU.L || []).find(x => x.datos.tel && kA(x.datos.t) === kA(aseg)); return r ? r.datos.tel : ""; } catch (e) { return ""; } };
