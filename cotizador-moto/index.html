@@ -763,7 +763,7 @@ function renderTabla(grupos,nc){
   return `<table class="p-tab"><colgroup><col class="cfeat">${cols.map(()=>"<col>").join("")}</colgroup>
     <thead><tr><th class="feat"></th>${head}</tr></thead>
     <tbody>${filas}</tbody>
-    <tfoot><tr class="rpr"><th class="feat">${nc} cuotas de</th>${precio}</tr><tr class="rct"><th class="feat">Pago contado</th>${contado}</tr></tfoot></table>`;
+    <tfoot><tr class="rpr"><th class="feat">${nc} cuotas de</th>${precio}</tr></tfoot></table>`;
 }
 
 const GRUA_SVG=`<svg class="ico" viewBox="0 0 32 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 14V9.5h5.5l2.5-4h6V14"/><path d="M16 14h2.5"/><path d="M10.5 9.5h5.5"/><path d="M16 8l11-5.5"/><path d="M27 2.5V9"/><path d="M27 9a1.6 1.6 0 1 1-1.6 1.6"/><path d="M16 14h5l5-3"/><circle cx="6" cy="15.5" r="2.2" fill="#fff"/><circle cx="14" cy="15.5" r="2.2" fill="#fff"/></svg>`;
@@ -839,7 +839,7 @@ function renderPage(){
     const ul=it.length?`<ul class="${it.length>4?"two":""}" ${it.length>4?`style="grid-template-rows:repeat(${Math.ceil(it.length/2)},auto)"`:""}>${it.map(i=>`<li>${check(dest)}<span>${esc(i)}</span></li>`).join("")}</ul>`:"";
     const fr=frq(c)?`<div class="franq">${frq(c).largo}</div>`:"";
     const total=(num(c.cuota)||0)*nc, ahorro=num(c.contado)&&total?Math.round((1-num(c.contado)/total)*100):0;
-    const cont=num(c.contado)?`<div class="per">o $ ${pesos(c.contado)} de contado</div>`:"";
+    const cont=""; /* sin pago contado en las cotizaciones */
     return `<article class="p-cob${dest?" dest":""}"><div class="izq">${tg}<div class="nombre">${esc(c.nombre)||"&nbsp;"}</div>${dest?'<span class="reco">RECOMENDADA</span>':""}</div>
       <div class="mid"><div class="core">${ul}${gr}</div>${fr}${chips}</div><div class="precio"><div class="k">${nc} CUOTAS DE</div><div class="monto"><small>$</small>${pesos(c.cuota)}</div>${cont}</div></article>`});
   const conds=lines(S.condiciones).map(esc);
@@ -899,7 +899,7 @@ function renderCobs(){
     <label>Código<input id="${c.id}-cod" data-f="codigo" value="${esc(c.codigo)}" maxlength="16"></label>
     <label class="c2">Nombre<input id="${c.id}-nom" data-f="nombre" value="${esc(c.nombre)}"></label>
     <label>Cuota $<input id="${c.id}-cuo" data-f="cuota" value="${esc(c.cuota)}" inputmode="numeric"></label>
-    <label>Contado $<input id="${c.id}-con" data-f="contado" value="${esc(c.contado)}" inputmode="numeric"></label>
+    <label style="display:none">Contado $<input id="${c.id}-con" data-f="contado" value="${esc(c.contado)}" inputmode="numeric"></label>
     <label>Franquicia $<input id="${c.id}-fra" data-f="franquicia" value="${esc(c.franquicia)}" inputmode="numeric" placeholder="—"></label>
     <details${c.manual?" open":""}><summary>Compañía, detalle y adicionales</summary><div class="inner">
       <label class="full">Compañía<select id="${c.id}-cia" data-f="cia"><option value="">La misma de la cotización</option>${Object.keys(CIA_N).map(k=>`<option value="${k}" ${c.cia===k?"selected":""}>${CIA_N[k]}</option>`).join("")}</select></label>

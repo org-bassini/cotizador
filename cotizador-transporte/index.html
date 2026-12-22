@@ -303,7 +303,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--rojo);outline-of
         <legend>PREMIO</legend>
         <label>Cantidad de cuotas<input id="cuotas" data-k="cuotas" inputmode="numeric"></label>
         <label>Valor de la cuota $<input id="cuota" data-k="cuota" inputmode="numeric"></label>
-        <label>Pago contado $<input id="contado" data-k="contado" inputmode="numeric"></label>
+        <label style="display:none">Pago contado $<input id="contado" data-k="contado" inputmode="numeric"></label>
         <label>Premio total $<input id="premio" data-k="premio" inputmode="numeric" placeholder="cuotas × valor"></label>
         <label>Descuento (%)<input id="descuento" data-k="descuento" inputmode="decimal" placeholder="0"></label>
         <p class="hint">Con descuento, la hoja muestra el precio original tachado y el precio final.</p>
@@ -683,7 +683,7 @@ const logo=(k)=>LOGOS[k]?`<img class="${k==="elnorte"?"en":""}" src="${LOGOS[k]}
 function renderPage(){
   const vis=S.coberturas.filter(c=>c.mostrar&&(c.nombre.trim()||num(c.suma)));
   const secs=[];for(const c of vis){const k=(c.seccion||"OTRAS COBERTURAS").toUpperCase();let g=secs.find(s=>s.k===k);if(!g){g={k,c:[]};secs.push(g)}g.c.push(c)}
-  const nc=num(S.cuotas)||0,cuota=num(S.cuota)||0,contado=num(S.contado)||0;
+  const nc=num(S.cuotas)||0,cuota=num(S.cuota)||0,contado=0; /* sin pago contado en las cotizaciones */
   const premio=num(S.premio)||(nc&&cuota?nc*cuota:0),ahorro=premio&&contado&&contado<premio?Math.round((1-contado/premio)*100):0;
   const dto=Math.min(100,Math.max(0,num(S.descuento)||0)),f=1-dto/100,dtoTxt=String(dto).replace(".",",");
   const antes=v=>dto?`<span class="antes">$ ${pesos(v)}</span>`:"";
