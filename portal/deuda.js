@@ -64,7 +64,7 @@ function deuMonto(r, tramo) {
   if (tramo === "av") return d.av >= DEUDA_MIN ? d.av : 0;
   if (vt < DEUDA_MIN) return 0;
   if (tramo === "venc") return vt;
-  return "v" + deuAtraso(d) === tramo ? vt : 0; /* cada póliza va a un solo tramo: el más viejo que debe */
+  return (d[tramo] || 0) >= DEUDA_MIN ? d[tramo] : 0; /* solo lo que se debe en ESE tramo (una póliza con cuotas de distintos meses aparece en cada uno con su parte) */
 }
 /* tramo más viejo con al menos $ 1.000 (si ninguno llega, el más viejo con saldo): 3 = 60 o más, 2 = 30 a 60, 1 = menos de 30 */
 const deuAtraso = x => (x.v1 || 0) + (x.v2 || 0) + (x.v3 || 0) < DEUDA_MIN ? 0 : x.v3 >= DEUDA_MIN ? 3 : x.v2 >= DEUDA_MIN ? 2 : x.v1 >= DEUDA_MIN ? 1 : x.v3 > 0 ? 3 : x.v2 > 0 ? 2 : x.v1 > 0 ? 1 : 0;
@@ -284,7 +284,8 @@ function pintarDeuda() {
   const base = DEU.L.filter(r => (!DEU.cia || r.compania === DEU.cia) && (!DEU.org || infoCod(r.codigo_productor).organizador === DEU.org) && cfOk(r));
   const conMedio = base.filter(r => !DEU.medio || r.datos.m === DEU.medio);
   const GV = deuAgrupar(conMedio.filter(r => deuMonto(r, "venc") > 0), "venc"); /* asegurados con deuda vencida */
-  const kpi = t => { if (DEU.vista === "aseg" && /^v\d$/.test(t)) { const G = GV.filter(a => "v" + deuAtraso(a) === t); return {n: G.reduce((s, a) => s + a.pols.length, 0), a: G.length, m: G.reduce((s, a) => s + a.vt, 0)}; }
+  /* por asegurado: entra en el tramo si debe al menos $ 1.000 en ese tramo, y se cuenta solo lo de ese tramo */
+  const kpi = t => { if (DEU.vista === "aseg" && /^v\d$/.test(t)) { const G = GV.filter(a => a[t] >= DEUDA_MIN); return {n: G.reduce((s, a) => s + a.pols.filter(r => deuMonto(r, t) > 0).length, 0), a: G.length, m: G.reduce((s, a) => s + a[t], 0)}; }
     const L = conMedio.filter(r => deuMonto(r, t) > 0); return {n: L.length, a: new Set(L.map(r => kA(r.datos.t))).size, m: L.reduce((s, r) => s + deuMonto(r, t), 0)}; };
   const K = Object.fromEntries(DEU_TRAMOS.map(([t]) => [t, kpi(t)]));
   const porMedio = m => base.filter(r => r.datos.m === m).reduce((s, r) => s + deuMonto(r, DEU.tramo), 0);
@@ -326,11 +327,12 @@ function pintarDeuda() {
     {t: "Último pago", v: r => d(r).up || "", h: r => fCortaD(d(r).up)},
     ...(varias ? [{t: "Productor", v: r => infoCod(r.codigo_productor).productor, h: r => esc(infoCod(r.codigo_productor).productor)}] : [])
   ];
-  const iTot = cols.findIndex(c => c.t === (av ? "Vence pronto" : "Total vencido"));
+  const iTot = cols.findIndex(c => c.t === (av ? "Vence pronto" : {v1: "Menos de 30", v2: "30 a 60", v3: "60 o más"}[DEU.tramo] || "Total vencido"));
   let filtrada;
   if (DEU.vista === "aseg") {
     /* por asegurado: cada uno va al tramo más viejo que debe (aunque tenga otras cuotas más nuevas) */
-    const G = av ? deuAgrupar(L, DEU.tramo) : DEU.tramo === "venc" ? GV : GV.filter(a => "v" + deuAtraso(a) === DEU.tramo);
+    const tr = /^v\d$/.test(DEU.tramo) ? DEU.tramo : "";
+    const G = av ? deuAgrupar(L, DEU.tramo) : tr ? GV.filter(a => a[tr] >= DEUDA_MIN) : GV;
     const atraso = deuAtraso;
     const ATR = ["Al día", "Menos de 30 días", "30 a 60 días", "60 días o más"], ATR_C = ["dt0", "dt1", "dt2", "dt3"];
     const colsA = [
@@ -339,12 +341,14 @@ function pintarDeuda() {
         return `<a href="#" data-dver="${esc(a.k)}"><b>${esc(a.t)}</b></a>${cbH}${otros.length ? `<br><small class="note" title="${esc(otros.join(", "))}" style="white-space:nowrap">👥 Paga también: ${esc(otros[0])}${otros.length > 1 ? ` y ${otros.length - 1} más` : ""}</small>` : ""}${a.tel ? `<br><small class="note" style="white-space:nowrap">📞 ${esc(a.tel)}</small>` : ""}${nt && nt.nota ? `<br><small class="note">📝 ${esc(nt.nota.length > 70 ? nt.nota.slice(0, 70) + "…" : nt.nota)}</small>` : ""}`; }},
       {t: "Pólizas", v: a => a.pols.length, h: a => `${a.pols.length}`, num: true},
       {t: "Atraso", v: a => atraso(a), h: a => `<span class="res ${ATR_C[atraso(a)]}">${ATR[atraso(a)]}</span>`},
-      ...(av ? [{t: "Vence pronto", v: a => a.av, h: a => `<b>${ES.pesos(a.av)}</b>`, num: true}] : [{t: "Total deuda", v: a => a.vt, h: a => `<b>${ES.pesos(a.vt)}</b>`, num: true}]),
+      ...(av ? [{t: "Vence pronto", v: a => a.av, h: a => `<b>${ES.pesos(a.av)}</b>`, num: true}] : [
+        ...(tr ? [{t: tit[tr].replace(" días", ""), v: a => a[tr], h: a => `<b${tr === "v3" ? ' style="color:#B42318"' : ""}>${ES.pesos(a[tr])}</b>`, num: true}] : []),
+        {t: "Total deuda", v: a => a.vt, h: a => tr ? ES.pesos(a.vt) : `<b>${ES.pesos(a.vt)}</b>`, num: true}]),
       ...(varias ? [{t: "Productor", v: a => [...a.cods].map(c => infoCod(c).productor).join(", "), h: a => esc([...new Set([...a.cods].map(c => infoCod(c).productor))].join(", "))}] : []),
       {t: "", v: a => 0, h: a => `<button type="button" class="lnk" style="font-size:13px;white-space:nowrap" data-dver="${esc(a.k)}">Ver detalle</button> &nbsp; ${(c => !c ? `<button type="button" class="lnk wa" data-dmsg="${esc(a.k)}">💬 Mensaje</button>`
         : c.modo === "no" ? `<span class="note" style="font-size:13px;white-space:nowrap">🚫 No contactar</span>` : `<button type="button" class="lnk wa" data-dmsg="${esc(a.k)}">💬 Mensaje</button>`)(cobroDe(a))}`}
     ];
-    const iT = colsA.findIndex(c => c.t === (av ? "Vence pronto" : "Total deuda"));
+    const iT = av ? colsA.findIndex(c => c.t === "Vence pronto") : tr ? colsA.findIndex(c => c.t === "Total deuda") - 1 : colsA.findIndex(c => c.t === "Total deuda");
     const fA = tablaConBusca($("#dTabla"), "deudaA-" + DEU.tramo, colsA, G, a => [a.t, ...a.tit].join(" "), a => a.pols.map(r => r.datos.p + " " + (r.datos.b || "")).join(" "), {def: iT, dirDef: -1});
     filtrada = () => fA().flatMap(a => a.pols);
     $("#dTabla").addEventListener("click", e => { const b = e.target.closest("[data-dmsg],[data-dver]"); if (!b) return; e.preventDefault();
