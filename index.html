@@ -298,6 +298,13 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--rojo);outline-of
 .p-cob .grua{max-width:24mm}
 .p-cob{grid-template-columns:44mm minmax(0,1fr) minmax(38mm,max-content)}
 .p-cob li span{min-width:0;overflow-wrap:normal;word-break:normal}
+/* arreglo: Todo Riesgo con varias franquicias (columna del medio angosta): lista en 2 columnas parejas y la grúa abajo, sin pisar ningún tilde */
+.p-cob ul.two{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:row}
+.p-cob.grupo .core{flex-direction:column;align-items:stretch;gap:1.5mm}
+.p-cob.grupo .core ul{flex:none;width:100%}
+.p-cob.grupo .grua{flex-direction:row;align-self:flex-start;width:auto;max-width:none;text-align:left;gap:1.5mm;padding:.8mm 2.4mm!important}
+.p-cob.grupo .grua .ico{width:6mm}
+
 .p-cob .precio .monto{display:flex;align-items:baseline;justify-content:flex-end}
 .p-cob .precio .monto small{flex:none}
 </style>
