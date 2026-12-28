@@ -53,6 +53,11 @@ function avisoAseg(a) { const P = a.pols.filter(r => deuVt(r.datos) >= DEUDA_MIN
 const ultAviso = a => a.pols.map(r => (avisoDe(r) || {}).enviado || "").sort().pop() || "";
 const haceTxt = f => { const n = diasDesde(f); return n <= 0 ? "hoy" : n === 1 ? "ayer" : `hace ${n} días`; };
 const ultAvisoCelda = f => !f ? `<span class="note">Nunca</span>` : `<b>${fAviso(f)}</b><br><small style="color:${diasDesde(f) <= 2 ? "#B42318" : "var(--gris)"};white-space:nowrap">${haceTxt(f)}</small>`;
+/* guarda el aviso de esas pólizas (al mandar el mensaje o a mano, si se le avisó por otro lado) */
+async function registrarAviso(a, pols, tramo) {
+  const g = await DAVISOS.guardar(pols.map(r => ({clave: a.k, compania: r.compania, poliza: String(r.datos.p), monto: Math.round(tramo === "av" ? (r.datos.av || 0) : deuVt(r.datos)), tipo: tramo === "av" ? "av" : "venc", codigo_productor: r.codigo_productor})));
+  for (const x of g) (DEU.av[x.compania + "|" + x.poliza] || (DEU.av[x.compania + "|" + x.poliza] = [])).unshift(x); return g;
+}
 const avisoChip = a => { const s = avisoAseg(a); if (s.est === "nunca") return "";
   return s.est === "todos" ? `<br><small class="davis ok" title="Se le avisó de todas sus pólizas con deuda">✉️ Avisado ${fAviso(s.ult)}${s.tot > 1 ? ` · ${s.tot} pólizas` : ""}</small>`
     : `<br><small class="davis falta" title="Pólizas sin avisar: ${esc(s.falta.map(r => r.compania + " " + r.datos.p).join(", "))}">⚠️ Falta avisar ${s.tot - s.ok} de ${s.tot} · avisado ${fAviso(s.ult)}</small>`; };
@@ -173,8 +178,7 @@ function deuMensaje(a, tramo, alAseg) {
   let anotado = false;
   const anotar = async () => { if (anotado) return; anotado = true;
     const pols = enMsg().pols.filter(r => deuMontoPol(r, tramo) >= DEUDA_MIN);
-    try { const g = await DAVISOS.guardar(pols.map(r => ({clave: a.k, compania: r.compania, poliza: String(r.datos.p), monto: Math.round(tramo === "av" ? (r.datos.av || 0) : deuVt(r.datos)), tipo: tramo === "av" ? "av" : "venc", codigo_productor: r.codigo_productor})));
-      for (const x of g) (DEU.av[x.compania + "|" + x.poliza] || (DEU.av[x.compania + "|" + x.poliza] = [])).unshift(x);
+    try { await registrarAviso(a, pols, tramo);
       M.q("#dmOk").textContent += ` Quedó anotado el aviso de ${pols.length} póliza${pols.length === 1 ? "" : "s"} (${fAviso(new Date())}).`; pintarDeuda(); }
     catch (e) { anotado = false; M.q("#dmOk").textContent += " " + errAviso(e); } };
   const da = M.q("#dmAseg"); if (da) da.onclick = e => { e.preventDefault(); M.cerrar(); deuMensaje(a, tramo, true); };
@@ -185,6 +189,21 @@ function deuMensaje(a, tramo, alAseg) {
 const avisoCelda = r => { if (deuVt(r.datos) < DEUDA_MIN) return "—"; const {e, x} = avisoEst(r), u = avisoDe(r);
   return e === "ok" ? `<span class="davis ok">✉️ ${fAviso(x.enviado)}</span>` : e === "mas" ? `<span class="davis falta" title="Se avisó ${ES.pesos(x.monto)} y ahora debe ${ES.pesos(deuVt(r.datos))}">⚠️ Debe más · avisado ${fAviso(x.enviado)}</span>`
     : u ? `<span class="davis falta" title="El último aviso fue hace más de ${AVISO_DIAS} días">⚠️ Falta avisar · último ${fAviso(u.enviado)}</span>` : `<span class="davis falta">⚠️ Falta avisar</span>`; };
+
+/* marcar a mano: elegís qué pólizas se avisaron (por defecto, las que faltan) */
+function marcarAvisado(a, tramo, listo) {
+  const P = a.pols.filter(r => deuVt(r.datos) >= DEUDA_MIN); if (!P.length) return alert("No tiene pólizas con deuda vencida para avisar.");
+  const M = modal(`<h3 style="margin:0">Marcar avisado hoy</h3><p class="note" style="margin:4px 0 12px">Para cuando le avisaste a <b>${esc(a.t)}</b> por teléfono, en persona o por fuera del portal. Tildá las pólizas que le avisaste.</p>
+    ${P.map((r, i) => { const e = avisoEst(r).e; return `<label class="davopt" style="background:#fff;border:1px solid var(--borde,#E6DADD)"><input type="checkbox" data-pi="${i}"${e !== "ok" ? " checked" : ""}>
+      <span><b>${esc(r.compania)} · ${esc(r.datos.p)}</b> · ${esc(r.datos.r)}${bienAuto(r) ? " · " + esc(bienAuto(r)) : ""} · ${ES.pesos(deuVt(r.datos))}<br>${avisoCelda(r)}</span></label>`; }).join("")}
+    <p class="note" id="maMsg"></p>
+    <div class="modal-pie"><span></span><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cancelar</button><button class="btn pri" id="maOk">Guardar aviso</button></span></div>`, 620);
+  M.q("#maOk").onclick = async () => { const sel = [...M.m.querySelectorAll("[data-pi]:checked")].map(x => P[+x.dataset.pi]);
+    if (!sel.length) return M.q("#maMsg").textContent = "Tildá al menos una póliza.";
+    M.q("#maOk").disabled = true;
+    try { await registrarAviso(a, sel, tramo); M.cerrar(); pintarDeuda(); if (listo) listo(); }
+    catch (e) { M.q("#maMsg").textContent = errAviso(e); M.q("#maOk").disabled = false; } };
+}
 
 /* tarjeta con el detalle de un asegurado: una fila por póliza */
 function deuDetalle(a, tramo) {
@@ -199,7 +218,7 @@ function deuDetalle(a, tramo) {
     <div class="mt"><p class="note" style="margin:0 0 4px"><b>Observación</b> <span id="ddNotaInfo"></span></p>
       <textarea class="i" id="ddNota" rows="3" style="display:block;width:100%;box-sizing:border-box;resize:vertical" placeholder="Ej.: 25/11 le mandé WhatsApp, dice que paga el viernes"></textarea>
       <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><button class="btn ghost" id="ddNotaOk">Guardar observación</button><span class="note" id="ddNotaMsg">${esc(DEU.notasErr)}</span></div></div>
-    <div class="modal-pie"><span></span><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cerrar</button><button class="btn ghost" id="ddTar">➕ Tarea</button><button class="btn pri" id="ddMsg">💬 Mensaje de WhatsApp</button></span></div>`, 980);
+    <div class="modal-pie"><span></span><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cerrar</button><button class="btn ghost" id="ddTar">➕ Tarea</button>${av ? "" : `<button class="btn ghost" id="ddAvi" title="Si le avisaste por teléfono, en persona o por otro WhatsApp">✉️ Marcar avisado hoy</button>`}<button class="btn pri" id="ddMsg">💬 Mensaje de WhatsApp</button></span></div>`, 980);
   const cols = [
     {t: "Póliza", v: r => r.compania + " " + d(r).p, h: r => `${esc(r.compania)} · <b>${esc(d(r).p)}</b>${kA(d(r).t) !== a.k ? `<br><small class="note">a nombre de ${esc(d(r).t)}</small>` : ""}`},
     {t: "Rama", v: r => d(r).r, h: r => `${esc(d(r).r)}${bienAuto(r) ? `<br><small class="note">${esc(bienAuto(r))}</small>` : ""}`},
@@ -214,6 +233,7 @@ function deuDetalle(a, tramo) {
   const pie = `<tr class="tot"><td colspan="3"><b>Total general</b></td><td class="num">${$m(tot("v1"))}</td><td class="num">${$m(tot("v2"))}</td><td class="num">${tot("v3") ? `<span style="color:#B42318">${ES.pesos(tot("v3"))}</span>` : "—"}</td><td class="num"><b>${$m(tot("vt"))}</b></td>${av ? `<td class="num"><b>${$m(tot("av"))}</b></td>` : ""}<td></td></tr>`;
   tablaOrden(M.q("#ddTab"), "deuda-det", cols, P, {porPag: 200, def: av ? cols.length - 1 : 6, dirDef: -1, pie});
   M.q("#ddMsg").onclick = () => { M.cerrar(); deuMensaje(a, tramo); };
+  const bAv = M.q("#ddAvi"); if (bAv) bAv.onclick = () => marcarAvisado(a, tramo, () => { M.cerrar(); deuDetalle(a, tramo); });
   M.q("#ddTab").addEventListener("click", async e => { const q = e.target.closest("[data-avq]"); if (!q) return;
     if (!confirm("¿Quitar este aviso? La póliza va a figurar como sin avisar.")) return;
     try { await DAVISOS.borrar(q.dataset.avq); for (const k in DEU.av) DEU.av[k] = DEU.av[k].filter(x => x.id !== q.dataset.avq); M.cerrar(); pintarDeuda(); deuDetalle(a, tramo); } catch (er) { alert(errAviso(er)); } });
@@ -407,14 +427,15 @@ function pintarDeuda() {
         {t: "Total deuda", v: a => a.vt, h: a => tr ? ES.pesos(a.vt) : `<b>${ES.pesos(a.vt)}</b>`, num: true}]),
       ...(av ? [] : [{t: "Último aviso", v: a => ultAviso(a) ? -diasDesde(ultAviso(a)) : -9999, h: a => ultAvisoCelda(ultAviso(a))}]),
       ...(varias ? [{t: "Productor", v: a => [...a.cods].map(c => infoCod(c).productor).join(", "), h: a => esc([...new Set([...a.cods].map(c => infoCod(c).productor))].join(", "))}] : []),
-      {t: "", v: a => 0, h: a => `<button type="button" class="lnk" style="font-size:13px;white-space:nowrap" data-dver="${esc(a.k)}">Ver detalle</button> &nbsp; ${(c => !c ? `<button type="button" class="lnk wa" data-dmsg="${esc(a.k)}">💬 Mensaje</button>`
+      {t: "", v: a => 0, h: a => `<button type="button" class="lnk" style="font-size:13px;white-space:nowrap" data-dver="${esc(a.k)}">Ver detalle</button> &nbsp; ${av ? "" : `<button type="button" class="lnk" style="font-size:13px;white-space:nowrap" data-davi="${esc(a.k)}" title="Si le avisaste por teléfono o por fuera del portal">✉️ Avisado</button> &nbsp; `}${(c => !c ? `<button type="button" class="lnk wa" data-dmsg="${esc(a.k)}">💬 Mensaje</button>`
         : c.modo === "no" ? `<span class="note" style="font-size:13px;white-space:nowrap">🚫 No contactar</span>` : `<button type="button" class="lnk wa" data-dmsg="${esc(a.k)}">💬 Mensaje</button>`)(cobroDe(a))}`}
     ];
     const iT = av ? colsA.findIndex(c => c.t === "Vence pronto") : tr ? colsA.findIndex(c => c.t === "Total deuda") - 1 : colsA.findIndex(c => c.t === "Total deuda");
     const fA = tablaConBusca($("#dTabla"), "deudaA-" + DEU.tramo, colsA, G, a => [a.t, ...a.tit].join(" "), a => a.pols.map(r => r.datos.p + " " + (r.datos.b || "")).join(" "), {def: iT, dirDef: -1});
     filtrada = () => fA().flatMap(a => a.pols);
-    $("#dTabla").addEventListener("click", e => { const b = e.target.closest("[data-dmsg],[data-dver]"); if (!b) return; e.preventDefault();
-      const a = G.find(x => x.k === (b.dataset.dmsg || b.dataset.dver)); if (!a) return; b.dataset.dmsg ? deuMensaje(a, DEU.tramo) : deuDetalle(a, DEU.tramo); });
+    $("#dTabla").addEventListener("click", e => { const b = e.target.closest("[data-dmsg],[data-dver],[data-davi]"); if (!b) return; e.preventDefault();
+      const a = G.find(x => x.k === (b.dataset.dmsg || b.dataset.dver || b.dataset.davi)); if (!a) return;
+      b.dataset.davi ? marcarAvisado(a, DEU.tramo) : b.dataset.dmsg ? deuMensaje(a, DEU.tramo) : deuDetalle(a, DEU.tramo); });
   } else filtrada = tablaConBusca($("#dTabla"), "deuda-" + DEU.tramo, cols, L, r => d(r).t, r => d(r).p + " " + (d(r).b || ""), {def: iTot, dirDef: -1});
 
   body.querySelectorAll("[data-tramo]").forEach(b => b.onclick = () => { DEU.tramo = b.dataset.tramo; pintarDeuda(); });
