@@ -49,6 +49,10 @@ function avisoEst(r) { const x = avisoDe(r); if (!x || diasDesde(x.enviado) > AV
 /* resumen por asegurado (solo pólizas con deuda vencida) */
 function avisoAseg(a) { const P = a.pols.filter(r => deuVt(r.datos) >= DEUDA_MIN), E = P.map(avisoEst), ok = E.filter(x => x.e === "ok");
   const ult = ok.map(x => x.x.enviado).sort().pop() || ""; return {tot: P.length, ok: ok.length, ult, est: !ok.length ? "nunca" : ok.length === P.length ? "todos" : "parcial", falta: P.filter((r, i) => E[i].e !== "ok")}; }
+/* último aviso de cualquiera de sus pólizas (para no volver a escribirle si se le avisó hace poco) */
+const ultAviso = a => a.pols.map(r => (avisoDe(r) || {}).enviado || "").sort().pop() || "";
+const haceTxt = f => { const n = diasDesde(f); return n <= 0 ? "hoy" : n === 1 ? "ayer" : `hace ${n} días`; };
+const ultAvisoCelda = f => !f ? `<span class="note">Nunca</span>` : `<b>${fAviso(f)}</b><br><small style="color:${diasDesde(f) <= 2 ? "#B42318" : "var(--gris)"};white-space:nowrap">${haceTxt(f)}</small>`;
 const avisoChip = a => { const s = avisoAseg(a); if (s.est === "nunca") return "";
   return s.est === "todos" ? `<br><small class="davis ok" title="Se le avisó de todas sus pólizas con deuda">✉️ Avisado ${fAviso(s.ult)}${s.tot > 1 ? ` · ${s.tot} pólizas` : ""}</small>`
     : `<br><small class="davis falta" title="Pólizas sin avisar: ${esc(s.falta.map(r => r.compania + " " + r.datos.p).join(", "))}">⚠️ Falta avisar ${s.tot - s.ok} de ${s.tot} · avisado ${fAviso(s.ult)}</small>`; };
@@ -155,7 +159,8 @@ function deuMensaje(a, tramo, alAseg) {
   const c = cobroDe(a), cob = null, tel = a.tel;
   const aviso = c && c.modo === "no" ? `<p class="dcaviso">🚫 Marcado para no contactar${c.motivo ? ": " + esc(c.motivo) : ""}. Revisá antes de mandarlo.</p>`
     : c && c.modo === "otro" ? `<p class="dcaviso">💼 A este asegurado le cobra <b>${esc(c.cobrador)}</b>. Fijate antes de mandarle.</p>` : "";
-  const M = modal(`<h3 style="margin:0">Mensaje para ${esc(cob ? cob.cobrador : a.t)}</h3><p class="note" style="margin:4px 0 12px">${tel ? "📞 " + esc(tel) : "Sin teléfono: elegí el contacto en WhatsApp."}</p>${aviso}
+  const ua = ultAviso(a), recien = ua && diasDesde(ua) <= 2 ? `<p class="dcaviso">⏱️ Ya se le avisó <b>${haceTxt(ua)}</b> (${fAviso(ua)}). Fijate si hace falta escribirle de nuevo.</p>` : "";
+  const M = modal(`<h3 style="margin:0">Mensaje para ${esc(cob ? cob.cobrador : a.t)}</h3><p class="note" style="margin:4px 0 12px">${tel ? "📞 " + esc(tel) : "Sin teléfono: elegí el contacto en WhatsApp."}</p>${aviso}${recien}
     <p class="note" style="margin:0 0 4px">Podés corregirlo antes de mandarlo</p><textarea class="i" id="dmTxt" rows="14" style="display:block;width:100%;box-sizing:border-box;min-height:300px;font-size:14px;line-height:1.45;resize:vertical"></textarea>
     <div class="modal-pie"><span class="note" id="dmOk"></span><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cerrar</button><button class="btn ghost" id="dmWa">Abrir WhatsApp</button><button class="btn pri" id="dmCop">Copiar mensaje</button></span></div>`, 640);
   /* si ya se le avisó de algunas pólizas, se puede mandar solo lo que falta */
@@ -400,6 +405,7 @@ function pintarDeuda() {
       ...(av ? [{t: "Vence pronto", v: a => a.av, h: a => `<b>${ES.pesos(a.av)}</b>`, num: true}] : [
         ...(tr ? [{t: tit[tr].replace(" días", ""), v: a => a[tr], h: a => `<b${tr === "v3" ? ' style="color:#B42318"' : ""}>${ES.pesos(a[tr])}</b>`, num: true}] : []),
         {t: "Total deuda", v: a => a.vt, h: a => tr ? ES.pesos(a.vt) : `<b>${ES.pesos(a.vt)}</b>`, num: true}]),
+      ...(av ? [] : [{t: "Último aviso", v: a => ultAviso(a) ? -diasDesde(ultAviso(a)) : -9999, h: a => ultAvisoCelda(ultAviso(a))}]),
       ...(varias ? [{t: "Productor", v: a => [...a.cods].map(c => infoCod(c).productor).join(", "), h: a => esc([...new Set([...a.cods].map(c => infoCod(c).productor))].join(", "))}] : []),
       {t: "", v: a => 0, h: a => `<button type="button" class="lnk" style="font-size:13px;white-space:nowrap" data-dver="${esc(a.k)}">Ver detalle</button> &nbsp; ${(c => !c ? `<button type="button" class="lnk wa" data-dmsg="${esc(a.k)}">💬 Mensaje</button>`
         : c.modo === "no" ? `<span class="note" style="font-size:13px;white-space:nowrap">🚫 No contactar</span>` : `<button type="button" class="lnk wa" data-dmsg="${esc(a.k)}">💬 Mensaje</button>`)(cobroDe(a))}`}
