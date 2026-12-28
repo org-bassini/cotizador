@@ -3,7 +3,7 @@
    Sale de los reportes de deuda de Segurometal (DeudaTresArroyos.csv) y El Norte (Resumen de cuotas),
    que la oficina sube en Oficina → Subir reportes. Cada productor ve solo sus códigos.
    ========================================================= */
-const DEU = {L: null, firma: "", cortes: [], tramo: "venc", medio: "", cia: "", org: "", vista: "aseg", notas: {}, notasErr: "", resp: {}, cobro: {}, cfil: ""};
+const DEU = {L: null, firma: "", cortes: [], tramo: "venc", medio: "", cia: "", org: "", vista: "aseg", notas: {}, notasErr: "", resp: {}, cobro: {}, cfil: "", av: {}, avErr: "", afil: ""};
 const MEMD = {}, MEMR = {};
 /* responsable de pago: cuando las pólizas de un asegurado las paga otra persona (tabla deuda_responsables) */
 const DRESP = {
@@ -26,6 +26,32 @@ const DCOBRO = {
   async borrar(clave) { if (DEMO) { delete MEMC[clave]; return; }
     const {error} = await sb.from("deuda_cobro").delete().eq("clave", clave); if (error) throw error; }
 };
+/* avisos enviados: qué pólizas se le avisaron y cuándo (tabla deuda_avisos). Se guarda al tocar "Abrir WhatsApp" o "Copiar mensaje" */
+const MEMAV = [];
+const AVISO_DIAS = 45; /* un aviso vale 45 días; después se puede volver a avisar */
+const DAVISOS = {
+  async todos() { if (DEMO) return MEMAV.slice(); const desde = new Date(Date.now() - 120 * 864e5).toISOString();
+    const out = []; for (let i = 0; ; i += 1000) { const {data, error} = await sb.from("deuda_avisos").select("*").gte("enviado", desde).order("enviado", {ascending: false}).range(i, i + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; } },
+  async guardar(filas) { const autor = (PERFIL && (PERFIL.nombre || PERFIL.email)) || ""; filas = filas.map(f => Object.assign({autor}, f));
+    if (DEMO) { const g = filas.map(f => Object.assign({id: "d" + Math.random(), enviado: new Date().toISOString()}, f)); MEMAV.unshift(...g); return g; }
+    const {data, error} = await sb.from("deuda_avisos").insert(filas).select(); if (error) throw error; return data; },
+  async borrar(id) { if (DEMO) { const i = MEMAV.findIndex(x => x.id === id); if (i >= 0) MEMAV.splice(i, 1); return; }
+    const {error} = await sb.from("deuda_avisos").delete().eq("id", id); if (error) throw error; }
+};
+const errAviso = e => /deuda_avisos|does not exist|schema cache/i.test(e.message || "") ? "Para guardar a quién se le avisó falta correr en Supabase el archivo supabase/deuda_avisos.sql." : (e.message || String(e));
+const avK = r => r.compania + "|" + r.datos.p;
+const avisoDe = r => (DEU.av[avK(r)] || []).find(x => x.tipo !== "av") || null;
+const diasDesde = f => Math.floor((Date.now() - new Date(f).getTime()) / 864e5);
+const fAviso = f => { const d = new Date(f); return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0"); };
+/* estado de una póliza con deuda: ok = ya avisada · mas = se avisó pero ahora debe más (venció otra cuota) · no = falta avisar */
+function avisoEst(r) { const x = avisoDe(r); if (!x || diasDesde(x.enviado) > AVISO_DIAS) return {e: "no", x: null};
+  return deuVt(r.datos) > (+x.monto || 0) + DEUDA_MIN ? {e: "mas", x} : {e: "ok", x}; }
+/* resumen por asegurado (solo pólizas con deuda vencida) */
+function avisoAseg(a) { const P = a.pols.filter(r => deuVt(r.datos) >= DEUDA_MIN), E = P.map(avisoEst), ok = E.filter(x => x.e === "ok");
+  const ult = ok.map(x => x.x.enviado).sort().pop() || ""; return {tot: P.length, ok: ok.length, ult, est: !ok.length ? "nunca" : ok.length === P.length ? "todos" : "parcial", falta: P.filter((r, i) => E[i].e !== "ok")}; }
+const avisoChip = a => { const s = avisoAseg(a); if (s.est === "nunca") return "";
+  return s.est === "todos" ? `<br><small class="davis ok" title="Se le avisó de todas sus pólizas con deuda">✉️ Avisado ${fAviso(s.ult)}${s.tot > 1 ? ` · ${s.tot} pólizas` : ""}</small>`
+    : `<br><small class="davis falta" title="Pólizas sin avisar: ${esc(s.falta.map(r => r.compania + " " + r.datos.p).join(", "))}">⚠️ Falta avisar ${s.tot - s.ok} de ${s.tot} · avisado ${fAviso(s.ult)}</small>`; };
 const errCobro = e => /deuda_cobro|does not exist|schema cache/i.test(e.message || "") ? "Falta correr en Supabase el archivo supabase/deuda.sql (quién cobra)." : (e.message || String(e));
 /* la regla que aplica: primero la del asegurado (o de quien paga), si no la del productor */
 const claveGrupo = r => { const rs = DEU.resp[kA(r.datos.t)]; return rs ? rs.resp_clave : kA(r.datos.t); };
@@ -132,11 +158,28 @@ function deuMensaje(a, tramo, alAseg) {
   const M = modal(`<h3 style="margin:0">Mensaje para ${esc(cob ? cob.cobrador : a.t)}</h3><p class="note" style="margin:4px 0 12px">${tel ? "📞 " + esc(tel) : "Sin teléfono: elegí el contacto en WhatsApp."}</p>${aviso}
     <p class="note" style="margin:0 0 4px">Podés corregirlo antes de mandarlo</p><textarea class="i" id="dmTxt" rows="14" style="display:block;width:100%;box-sizing:border-box;min-height:300px;font-size:14px;line-height:1.45;resize:vertical"></textarea>
     <div class="modal-pie"><span class="note" id="dmOk"></span><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cerrar</button><button class="btn ghost" id="dmWa">Abrir WhatsApp</button><button class="btn pri" id="dmCop">Copiar mensaje</button></span></div>`, 640);
-  M.q("#dmTxt").value = deuTexto(a, tramo, cob);
+  /* si ya se le avisó de algunas pólizas, se puede mandar solo lo que falta */
+  const s = tramo === "av" ? null : avisoAseg(a), par = s && s.est === "parcial";
+  if (par) M.q("#dmTxt").insertAdjacentHTML("beforebegin", `<label class="davopt"><input type="checkbox" id="dmSolo"> Mandar solo lo que falta avisar (${s.falta.length} póliza${s.falta.length === 1 ? "" : "s"}): ${esc(s.falta.map(r => r.compania + " " + r.datos.p).join(", "))}. Las otras se avisaron el ${fAviso(s.ult)}.</label>`);
+  const enMsg = () => { const solo = M.q("#dmSolo") && M.q("#dmSolo").checked; return solo ? Object.assign({}, a, {pols: s.falta}) : a; };
+  const escribir = () => { M.q("#dmTxt").value = deuTexto(enMsg(), tramo, cob); };
+  escribir(); if (M.q("#dmSolo")) M.q("#dmSolo").onchange = escribir;
+  /* al mandarlo queda registrado qué pólizas se avisaron y cuándo */
+  let anotado = false;
+  const anotar = async () => { if (anotado) return; anotado = true;
+    const pols = enMsg().pols.filter(r => deuMontoPol(r, tramo) >= DEUDA_MIN);
+    try { const g = await DAVISOS.guardar(pols.map(r => ({clave: a.k, compania: r.compania, poliza: String(r.datos.p), monto: Math.round(tramo === "av" ? (r.datos.av || 0) : deuVt(r.datos)), tipo: tramo === "av" ? "av" : "venc", codigo_productor: r.codigo_productor})));
+      for (const x of g) (DEU.av[x.compania + "|" + x.poliza] || (DEU.av[x.compania + "|" + x.poliza] = [])).unshift(x);
+      M.q("#dmOk").textContent += ` Quedó anotado el aviso de ${pols.length} póliza${pols.length === 1 ? "" : "s"} (${fAviso(new Date())}).`; pintarDeuda(); }
+    catch (e) { anotado = false; M.q("#dmOk").textContent += " " + errAviso(e); } };
   const da = M.q("#dmAseg"); if (da) da.onclick = e => { e.preventDefault(); M.cerrar(); deuMensaje(a, tramo, true); };
-  M.q("#dmCop").onclick = async () => { const t = M.q("#dmTxt").value; try { await navigator.clipboard.writeText(t); } catch (e) { M.q("#dmTxt").select(); document.execCommand("copy"); } M.q("#dmOk").textContent = "✓ Copiado."; };
-  M.q("#dmWa").onclick = () => { const n = telWa(tel); window.open(`https://api.whatsapp.com/send?${n ? "phone=" + n + "&" : ""}text=` + encodeURIComponent(M.q("#dmTxt").value.normalize("NFC")), "_blank"); };
+  M.q("#dmCop").onclick = async () => { const t = M.q("#dmTxt").value; try { await navigator.clipboard.writeText(t); } catch (e) { M.q("#dmTxt").select(); document.execCommand("copy"); } M.q("#dmOk").textContent = "✓ Copiado."; anotar(); };
+  M.q("#dmWa").onclick = () => { const n = telWa(tel); window.open(`https://api.whatsapp.com/send?${n ? "phone=" + n + "&" : ""}text=` + encodeURIComponent(M.q("#dmTxt").value.normalize("NFC")), "_blank"); M.q("#dmOk").textContent = "✓ WhatsApp abierto."; anotar(); };
 }
+
+const avisoCelda = r => { if (deuVt(r.datos) < DEUDA_MIN) return "—"; const {e, x} = avisoEst(r), u = avisoDe(r);
+  return e === "ok" ? `<span class="davis ok">✉️ ${fAviso(x.enviado)}</span>` : e === "mas" ? `<span class="davis falta" title="Se avisó ${ES.pesos(x.monto)} y ahora debe ${ES.pesos(deuVt(r.datos))}">⚠️ Debe más · avisado ${fAviso(x.enviado)}</span>`
+    : u ? `<span class="davis falta" title="El último aviso fue hace más de ${AVISO_DIAS} días">⚠️ Falta avisar · último ${fAviso(u.enviado)}</span>` : `<span class="davis falta">⚠️ Falta avisar</span>`; };
 
 /* tarjeta con el detalle de un asegurado: una fila por póliza */
 function deuDetalle(a, tramo) {
@@ -160,11 +203,15 @@ function deuDetalle(a, tramo) {
     {t: "30 a 60", v: r => d(r).v2 || 0, h: r => $m(d(r).v2), num: true},
     {t: "60 o más", v: r => d(r).v3 || 0, h: r => d(r).v3 ? `<span style="color:#B42318">${ES.pesos(d(r).v3)}</span>` : "—", num: true},
     {t: "Total", v: r => deuVt(d(r)), h: r => `<b>${$m(deuVt(d(r)))}</b>`, num: true},
-    ...(av ? [{t: "Vence pronto", v: r => d(r).av || 0, h: r => $m(d(r).av), num: true}] : [])
+    ...(av ? [{t: "Vence pronto", v: r => d(r).av || 0, h: r => $m(d(r).av), num: true}] : []),
+    {t: "Avisado", v: r => (avisoDe(r) || {}).enviado || "", h: r => avisoCelda(r) + (avisoDe(r) ? ` <button class="lnk" data-avq="${esc(avisoDe(r).id)}" title="Quitar este aviso (si se marcó por error)" style="font-size:12px;color:var(--gris)">✕</button>` : "")}
   ];
-  const pie = `<tr class="tot"><td colspan="3"><b>Total general</b></td><td class="num">${$m(tot("v1"))}</td><td class="num">${$m(tot("v2"))}</td><td class="num">${tot("v3") ? `<span style="color:#B42318">${ES.pesos(tot("v3"))}</span>` : "—"}</td><td class="num"><b>${$m(tot("vt"))}</b></td>${av ? `<td class="num"><b>${$m(tot("av"))}</b></td>` : ""}</tr>`;
+  const pie = `<tr class="tot"><td colspan="3"><b>Total general</b></td><td class="num">${$m(tot("v1"))}</td><td class="num">${$m(tot("v2"))}</td><td class="num">${tot("v3") ? `<span style="color:#B42318">${ES.pesos(tot("v3"))}</span>` : "—"}</td><td class="num"><b>${$m(tot("vt"))}</b></td>${av ? `<td class="num"><b>${$m(tot("av"))}</b></td>` : ""}<td></td></tr>`;
   tablaOrden(M.q("#ddTab"), "deuda-det", cols, P, {porPag: 200, def: av ? cols.length - 1 : 6, dirDef: -1, pie});
   M.q("#ddMsg").onclick = () => { M.cerrar(); deuMensaje(a, tramo); };
+  M.q("#ddTab").addEventListener("click", async e => { const q = e.target.closest("[data-avq]"); if (!q) return;
+    if (!confirm("¿Quitar este aviso? La póliza va a figurar como sin avisar.")) return;
+    try { await DAVISOS.borrar(q.dataset.avq); for (const k in DEU.av) DEU.av[k] = DEU.av[k].filter(x => x.id !== q.dataset.avq); M.cerrar(); pintarDeuda(); deuDetalle(a, tramo); } catch (er) { alert(errAviso(er)); } });
   M.q("#ddTar").onclick = () => nuevaTarea({asegurado: a.t, poliza: a.pols.length === 1 ? a.pols[0].datos.p : ""});
   deuCobroCaja(M, a, tramo);
   /* responsable de pago de cada titular */
@@ -266,6 +313,8 @@ async function vDeuda(v) {
     }
     try { DEU.resp = Object.fromEntries((await DRESP.todos()).map(n => [n.clave, n])); } catch (e) { DEU.resp = {}; }
     try { DEU.cobro = Object.fromEntries((await DCOBRO.todos()).map(n => [n.clave, n])); } catch (e) { DEU.cobro = {}; }
+    try { DEU.av = {}; for (const x of await DAVISOS.todos()) (DEU.av[x.compania + "|" + x.poliza] || (DEU.av[x.compania + "|" + x.poliza] = [])).push(x); DEU.avErr = ""; }
+    catch (e) { DEU.av = {}; DEU.avErr = errAviso(e); }
     try { DEU.notas = Object.fromEntries((await DNOTAS.todas()).map(n => [n.clave, n])); DEU.notasErr = ""; }
     catch (e) { DEU.notas = {}; DEU.notasErr = /deuda_notas|does not exist|schema cache/i.test(e.message || "") ? "Para guardar observaciones falta correr en Supabase el archivo supabase/deuda.sql." : (e.message || String(e)); }
   } catch (e) { $("#dBody").innerHTML = `<div class="msg err">${esc(errBase(e))}</div>`; return; }
@@ -305,6 +354,7 @@ function pintarDeuda() {
         <label>Compañía<select class="i" id="dCia"><option value="">Todas</option>${["Segurometal", "El Norte"].map(c => `<option${DEU.cia === c ? " selected" : ""}>${c}</option>`).join("")}</select></label>
         ${esAdmin() ? `<label>Organizador<select class="i" id="dOrg"><option value="">Todos</option>${orgs.map(o => `<option${DEU.org === o ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></label>` : ""}
         <label>Días de vencimiento<select class="i" id="dTramo">${DEU_TRAMOS.map(([t, nom]) => `<option value="${t}"${DEU.tramo === t ? " selected" : ""}>${nom}</option>`).join("")}</select></label>
+        ${DEU.tramo !== "av" ? `<label>Aviso<select class="i" id="dAvi">${[["", "Todos"], ["nunca", "Sin avisar"], ["parcial", "Falta avisar alguna póliza"], ["falta", "Sin avisar o con alguna pendiente"], ["todos", "Avisados de todo"]].map(([k, t]) => `<option value="${k}"${DEU.afil === k ? " selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
         <label>Cobrador<select class="i" id="dCob">${[["", "Todos"], ["nos", "Oficina"], ["otro", "Otro cobrador"], ["no", "No contactar"]].map(([k, t]) => `<option value="${k}"${DEU.cfil === k ? " selected" : ""}>${t}</option>`).join("")}</select></label>
       </div>
       <div id="dTabla" class="mt"></div>
@@ -325,6 +375,7 @@ function pintarDeuda() {
       {t: "Total vencido", v: r => deuVt(d(r)), h: r => `<b>${ES.pesos(deuVt(d(r)))}</b>`, num: true}
     ]),
     {t: "Último pago", v: r => d(r).up || "", h: r => fCortaD(d(r).up)},
+    ...(av ? [] : [{t: "Avisado", v: r => (avisoDe(r) || {}).enviado || "", h: r => avisoCelda(r)}]),
     ...(varias ? [{t: "Productor", v: r => infoCod(r.codigo_productor).productor, h: r => esc(infoCod(r.codigo_productor).productor)}] : [])
   ];
   const iTot = cols.findIndex(c => c.t === (av ? "Vence pronto" : {v1: "Menos de 30", v2: "30 a 60", v3: "60 o más"}[DEU.tramo] || "Total vencido"));
@@ -332,13 +383,18 @@ function pintarDeuda() {
   if (DEU.vista === "aseg") {
     /* por asegurado: cada uno va al tramo más viejo que debe (aunque tenga otras cuotas más nuevas) */
     const tr = /^v\d$/.test(DEU.tramo) ? DEU.tramo : "";
-    const G = av ? deuAgrupar(L, DEU.tramo) : tr ? GV.filter(a => a[tr] >= DEUDA_MIN) : GV;
+    const G0 = av ? deuAgrupar(L, DEU.tramo) : tr ? GV.filter(a => a[tr] >= DEUDA_MIN) : GV;
+    const G = av || !DEU.afil ? G0 : G0.filter(a => { const e = avisoAseg(a).est; return DEU.afil === "falta" ? e !== "todos" : e === DEU.afil; });
+    /* aviso: asegurados que ya se avisaron pero tienen pólizas nuevas (o más cuotas) sin avisar */
+    const nPar = av ? 0 : G0.filter(a => avisoAseg(a).est === "parcial").length;
+    if (!av) $("#dTabla").insertAdjacentHTML("beforebegin", nPar ? `<div class="davban"><span>⚠️ <b>${ES.n(nPar)} asegurado${nPar === 1 ? "" : "s"}</b> que ya ${nPar === 1 ? "avisaste tiene" : "avisaste tienen"} pólizas nuevas (o más cuotas vencidas) sin avisar.</span>${DEU.afil === "parcial" ? `<button class="btn ghost" data-afil="">Ver todos</button>` : `<button class="btn pri" data-afil="parcial">Ver cuáles</button>`}</div>`
+      : DEU.avErr ? `<p class="note">${esc(DEU.avErr)}</p>` : "");
     const atraso = deuAtraso;
     const ATR = ["Al día", "Menos de 30 días", "30 a 60 días", "60 días o más"], ATR_C = ["dt0", "dt1", "dt2", "dt3"];
     const colsA = [
       {t: "Asegurado", v: a => a.t, h: a => { const nt = DEU.notas[a.k], otros = [...a.tit].filter(t => kA(t) !== a.k);
         const cb = cobroDe(a), cbH = !cb ? "" : cb.modo === "no" ? `<br><small class="dcpill no" title="${esc(cb.motivo || "")}">🚫 No contactar${cb.motivo ? " · " + esc(cb.motivo) : ""}</small>` : `<br><small class="dcpill">💼 Cobra: ${esc(cb.cobrador)}</small>`;
-        return `<a href="#" data-dver="${esc(a.k)}"><b>${esc(a.t)}</b></a>${cbH}${otros.length ? `<br><small class="note" title="${esc(otros.join(", "))}" style="white-space:nowrap">👥 Paga también: ${esc(otros[0])}${otros.length > 1 ? ` y ${otros.length - 1} más` : ""}</small>` : ""}${a.tel ? `<br><small class="note" style="white-space:nowrap">📞 ${esc(a.tel)}</small>` : ""}${nt && nt.nota ? `<br><small class="note">📝 ${esc(nt.nota.length > 70 ? nt.nota.slice(0, 70) + "…" : nt.nota)}</small>` : ""}`; }},
+        return `<a href="#" data-dver="${esc(a.k)}"><b>${esc(a.t)}</b></a>${av ? "" : avisoChip(a)}${cbH}${otros.length ? `<br><small class="note" title="${esc(otros.join(", "))}" style="white-space:nowrap">👥 Paga también: ${esc(otros[0])}${otros.length > 1 ? ` y ${otros.length - 1} más` : ""}</small>` : ""}${a.tel ? `<br><small class="note" style="white-space:nowrap">📞 ${esc(a.tel)}</small>` : ""}${nt && nt.nota ? `<br><small class="note">📝 ${esc(nt.nota.length > 70 ? nt.nota.slice(0, 70) + "…" : nt.nota)}</small>` : ""}`; }},
       {t: "Pólizas", v: a => a.pols.length, h: a => `${a.pols.length}`, num: true},
       {t: "Atraso", v: a => atraso(a), h: a => `<span class="res ${ATR_C[atraso(a)]}">${ATR[atraso(a)]}</span>`},
       ...(av ? [{t: "Vence pronto", v: a => a.av, h: a => `<b>${ES.pesos(a.av)}</b>`, num: true}] : [
@@ -361,6 +417,8 @@ function pintarDeuda() {
   $("#dCia").onchange = e => { DEU.cia = e.target.value; pintarDeuda(); };
   $("#dTramo").onchange = e => { DEU.tramo = e.target.value; pintarDeuda(); };
   $("#dCob").onchange = e => { DEU.cfil = e.target.value; pintarDeuda(); };
+  const sa = $("#dAvi"); if (sa) sa.onchange = e => { DEU.afil = e.target.value; pintarDeuda(); };
+  body.querySelectorAll("[data-afil]").forEach(b => b.onclick = () => { DEU.afil = b.dataset.afil; pintarDeuda(); });
   const so = $("#dOrg"); if (so) so.onchange = e => { DEU.org = e.target.value; pintarDeuda(); };
   $("#dCsv").onclick = () => csv(`Deuda - ${tit[DEU.tramo]}`, [["Asegurado", "Teléfono", "Compañía", "Póliza", "Rama", "Bien", "Medio de pago", "Cobrador", "Quién cobra", "Vencido menos de 30", "Vencido 30 a 60", "Vencido 60 o más", "Total vencido", "Vence en 30 días", "Último pago", "Productor", "Organizador", "Notas de la compañía", "Observación"],
     ...filtrada().map(r => [d(r).t, d(r).tel || "", r.compania, d(r).p, d(r).r, d(r).b || "", d(r).m, d(r).cb || "", (c => !c ? "" : c.modo === "no" ? "No contactar" : c.cobrador)(cobroFila(r)), Math.round(d(r).v1), Math.round(d(r).v2), Math.round(d(r).v3), Math.round(deuVt(d(r))), Math.round(d(r).av), fCortaD(d(r).up), infoCod(r.codigo_productor).productor, infoCod(r.codigo_productor).organizador, d(r).n || "", (DEU.notas[kA(d(r).t)] || {}).nota || ""])]);
