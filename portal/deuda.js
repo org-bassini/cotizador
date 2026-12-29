@@ -190,7 +190,7 @@ function deuMensaje(a, tramo, alAseg) {
 }
 
 const avisoCelda = r => { if (deuVt(r.datos) < DEUDA_MIN) return "—"; const {e, x} = avisoEst(r), u = avisoDe(r);
-  return e === "ok" ? `<span class="davis ok">✉️ ${fAviso(x.enviado)}</span>` : e === "mas" ? `<span class="davis falta" title="Se avisó ${ES.pesos(x.monto)} y ahora debe ${ES.pesos(deuVt(r.datos))}">⚠️ Debe más · avisado ${fAviso(x.enviado)}</span>`
+  return e === "ok" ? `<span class="davis ok">✉️ ${fAviso(x.enviado)}</span>` : e === "mas" ? `<span class="davis falta" title="Se avisó ${pesosMsg(x.monto)} y ahora debe ${pesosMsg(deuVt(r.datos))}">⚠️ Debe más · avisado ${fAviso(x.enviado)}</span>`
     : u ? `<span class="davis falta" title="El último aviso fue hace más de ${AVISO_DIAS} días">⚠️ Falta avisar · último ${fAviso(u.enviado)}</span>` : `<span class="davis falta">⚠️ Falta avisar</span>`; };
 
 /* marcar a mano: elegís qué pólizas se avisaron (por defecto, las que faltan) */
@@ -198,7 +198,7 @@ function marcarAvisado(a, tramo, listo) {
   const P = a.pols.filter(r => deuVt(r.datos) >= DEUDA_MIN); if (!P.length) return alert("No tiene pólizas con deuda vencida para avisar.");
   const M = modal(`<h3 style="margin:0">Marcar avisado hoy</h3><p class="note" style="margin:4px 0 12px">Para cuando le avisaste a <b>${esc(a.t)}</b> por teléfono, en persona o por fuera del portal. Tildá las pólizas que le avisaste.</p>
     ${P.map((r, i) => { const e = avisoEst(r).e; return `<label class="davopt" style="background:#fff;border:1px solid var(--borde,#E6DADD)"><input type="checkbox" data-pi="${i}"${e !== "ok" ? " checked" : ""}>
-      <span><b>${esc(r.compania)} · ${esc(r.datos.p)}</b> · ${esc(r.datos.r)}${bienAuto(r) ? " · " + esc(bienAuto(r)) : ""} · ${ES.pesos(deuVt(r.datos))}<br>${avisoCelda(r)}</span></label>`; }).join("")}
+      <span><b>${esc(r.compania)} · ${esc(r.datos.p)}</b> · ${esc(r.datos.r)}${bienAuto(r) ? " · " + esc(bienAuto(r)) : ""} · ${pesosMsg(deuVt(r.datos))}<br>${avisoCelda(r)}</span></label>`; }).join("")}
     <p class="note" id="maMsg"></p>
     <div class="modal-pie"><span></span><span style="display:flex;gap:8px"><button class="btn ghost" data-cerrar>Cancelar</button><button class="btn pri" id="maOk">Guardar aviso</button></span></div>`, 620);
   M.q("#maOk").onclick = async () => { const sel = [...M.m.querySelectorAll("[data-pi]:checked")].map(x => P[+x.dataset.pi]);
@@ -211,7 +211,7 @@ function marcarAvisado(a, tramo, listo) {
 /* tarjeta con el detalle de un asegurado: una fila por póliza */
 function deuDetalle(a, tramo) {
   const P = a.pols.slice(), av = tramo === "av", d = r => r.datos;
-  const tot = k => P.reduce((s, r) => s + (k === "vt" ? deuVt(d(r)) : (d(r)[k] || 0)), 0), $m = v => v ? ES.pesos(v) : "—";
+  const tot = k => P.reduce((s, r) => s + (k === "vt" ? deuVt(d(r)) : (d(r)[k] || 0)), 0), $m = v => v ? pesosMsg(v) : "—";
   const caja = (t, v, rojo) => `<div><small>${t}</small><b${rojo && v ? ' style="color:#B42318"' : ""}>${$m(v)}</b></div>`;
   const M = modal(`<h3 style="margin:0">${esc(a.t)}</h3><p class="note" style="margin:4px 0 12px">${a.tel ? "📞 " + esc(a.tel) + " · " : ""}${P.length} póliza${P.length === 1 ? "" : "s"}${a.n.length ? " · 📝 " + esc(a.n.join(" · ")) : ""}</p>
     <p class="note" style="margin:0">Tocá el título de una columna para ordenar.</p>
@@ -228,12 +228,12 @@ function deuDetalle(a, tramo) {
     {t: "Medio de pago", v: r => d(r).m, h: r => esc(d(r).m)},
     {t: "Menos de 30", v: r => d(r).v1 || 0, h: r => $m(d(r).v1), num: true},
     {t: "30 a 60", v: r => d(r).v2 || 0, h: r => $m(d(r).v2), num: true},
-    {t: "60 o más", v: r => d(r).v3 || 0, h: r => d(r).v3 ? `<span style="color:#B42318">${ES.pesos(d(r).v3)}</span>` : "—", num: true},
+    {t: "60 o más", v: r => d(r).v3 || 0, h: r => d(r).v3 ? `<span style="color:#B42318">${pesosMsg(d(r).v3)}</span>` : "—", num: true},
     {t: "Total", v: r => deuVt(d(r)), h: r => `<b>${$m(deuVt(d(r)))}</b>`, num: true},
     ...(av ? [{t: "Vence pronto", v: r => d(r).av || 0, h: r => $m(d(r).av), num: true}] : []),
     {t: "Avisado", v: r => (avisoDe(r) || {}).enviado || "", h: r => avisoCelda(r) + (avisoDe(r) ? ` <button class="lnk" data-avq="${esc(avisoDe(r).id)}" title="Quitar este aviso (si se marcó por error)" style="font-size:12px;color:var(--gris)">✕</button>` : "")}
   ];
-  const pie = `<tr class="tot"><td colspan="3"><b>Total general</b></td><td class="num">${$m(tot("v1"))}</td><td class="num">${$m(tot("v2"))}</td><td class="num">${tot("v3") ? `<span style="color:#B42318">${ES.pesos(tot("v3"))}</span>` : "—"}</td><td class="num"><b>${$m(tot("vt"))}</b></td>${av ? `<td class="num"><b>${$m(tot("av"))}</b></td>` : ""}<td></td></tr>`;
+  const pie = `<tr class="tot"><td colspan="3"><b>Total general</b></td><td class="num">${$m(tot("v1"))}</td><td class="num">${$m(tot("v2"))}</td><td class="num">${tot("v3") ? `<span style="color:#B42318">${pesosMsg(tot("v3"))}</span>` : "—"}</td><td class="num"><b>${$m(tot("vt"))}</b></td>${av ? `<td class="num"><b>${$m(tot("av"))}</b></td>` : ""}<td></td></tr>`;
   tablaOrden(M.q("#ddTab"), "deuda-det", cols, P, {porPag: 200, def: av ? cols.length - 1 : 6, dirDef: -1, pie});
   M.q("#ddMsg").onclick = () => { M.cerrar(); deuMensaje(a, tramo); };
   const bAv = M.q("#ddAvi"); if (bAv) bAv.onclick = () => marcarAvisado(a, tramo, () => { M.cerrar(); deuDetalle(a, tramo); });
@@ -348,7 +348,7 @@ async function vDeuda(v) {
   } catch (e) { $("#dBody").innerHTML = `<div class="msg err">${esc(errBase(e))}</div>`; return; }
   if (!reps.length) { $("#dBody").innerHTML = vacio("stats", "Todavía no hay deuda cargada", esAdmin() ? "Subí los reportes de deuda de Segurometal y El Norte desde Oficina → Subir reportes." : "Cuando la Organización publique los reportes de deuda, los vas a ver acá."); return; }
   DEU.cortes = reps.map(r => `${r.compania} ${per10(r.periodo).split("-").reverse().join("/")}`);
-  $("#dSub").innerHTML = `Corte: ${DEU.cortes.map(esc).join(" · ")}. No se muestran deudas menores a ${ES.pesos(DEUDA_MIN)}.`;
+  $("#dSub").innerHTML = `Corte: ${DEU.cortes.map(esc).join(" · ")}. No se muestran deudas menores a ${pesosMsg(DEUDA_MIN)}.`;
   pintarDeuda();
 }
 
@@ -372,12 +372,12 @@ function pintarDeuda() {
   body.innerHTML = `
     <div class="kpis k5 dkpis">${DEU_TRAMOS.map(([t, nom]) => { const pc = /^v\d$/.test(t) && K.venc.m ? Math.round(K[t].m / K.venc.m * 100) : null;
       return `<button type="button" class="card kpi dk dk-${t}${DEU.tramo === t ? " on" : ""}" data-tramo="${t}">
-      <div class="lbl">${nom}</div><div class="val">${ES.pesos(K[t].m)}</div><div class="dif" style="color:var(--gris)">${ES.n(K[t].n)} póliza${K[t].n === 1 ? "" : "s"} · ${ES.n(K[t].a)} asegurado${K[t].a === 1 ? "" : "s"}</div>
+      <div class="lbl">${nom}</div><div class="val">${pesosMsg(K[t].m)}</div><div class="dif" style="color:var(--gris)">${ES.n(K[t].n)} póliza${K[t].n === 1 ? "" : "s"} · ${ES.n(K[t].a)} asegurado${K[t].a === 1 ? "" : "s"}</div>
       ${pc != null ? `<div class="dbar" title="${pc}% de la deuda vencida"><b>${pc} %</b><span><i style="width:${Math.max(pc, 2)}%"></i></span></div>` : ""}</button>`; }).join("")}</div>
     <div class="card mt">
       <div class="ph" style="flex-wrap:wrap;gap:12px"><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><h3 style="margin:0">${esc(tit[DEU.tramo])}</h3>
         <div class="res-chips" style="margin:0">${[["aseg", "Por asegurado"], ["pol", "Por póliza"]].map(([k, t]) => `<button type="button" class="rchip${DEU.vista === k ? " on" : ""}" data-vista="${k}">${t}</button>`).join("")}</div></div>
-        <div class="res-chips" style="margin:0">${["", ...DEU_MEDIOS].map(m => `<button type="button" class="rchip${DEU.medio === m ? " on" : ""}" data-medio="${m}">${m || "Todos los medios"}${m ? ` · ${ES.pesos(porMedio(m))}` : ""}</button>`).join("")}</div></div>
+        <div class="res-chips" style="margin:0">${["", ...DEU_MEDIOS].map(m => `<button type="button" class="rchip${DEU.medio === m ? " on" : ""}" data-medio="${m}">${m || "Todos los medios"}${m ? ` · ${pesosMsg(porMedio(m))}` : ""}</button>`).join("")}</div></div>
       <div class="ifiltros" style="margin-top:12px">
         <label>Compañía<select class="i" id="dCia"><option value="">Todas</option>${["Segurometal", "El Norte"].map(c => `<option${DEU.cia === c ? " selected" : ""}>${c}</option>`).join("")}</select></label>
         ${esAdmin() ? `<label>Organizador<select class="i" id="dOrg"><option value="">Todos</option>${orgs.map(o => `<option${DEU.org === o ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></label>` : ""}
@@ -394,13 +394,13 @@ function pintarDeuda() {
     {t: "Póliza", v: r => r.compania + " " + d(r).p, h: r => `${esc(r.compania)} · ${esc(d(r).p)}<br><small class="note">${esc(d(r).r)}${bienAuto(r) ? " · " + esc(bienAuto(r)) : ""}</small>`},
     {t: "Medio de pago", v: r => d(r).m, h: r => esc(d(r).m)},
     ...(av ? [
-      {t: "Vence pronto", v: r => d(r).av, h: r => ES.pesos(d(r).av), num: true},
-      {t: "Vencido", v: r => deuVt(d(r)), h: r => deuVt(d(r)) >= DEUDA_MIN ? `<span style="color:#B42318">${ES.pesos(deuVt(d(r)))}</span>` : "—", num: true}
+      {t: "Vence pronto", v: r => d(r).av, h: r => pesosMsg(d(r).av), num: true},
+      {t: "Vencido", v: r => deuVt(d(r)), h: r => deuVt(d(r)) >= DEUDA_MIN ? `<span style="color:#B42318">${pesosMsg(deuVt(d(r)))}</span>` : "—", num: true}
     ] : [
-      {t: "Menos de 30", v: r => d(r).v1, h: r => d(r).v1 ? ES.pesos(d(r).v1) : "—", num: true},
-      {t: "30 a 60", v: r => d(r).v2, h: r => d(r).v2 ? ES.pesos(d(r).v2) : "—", num: true},
-      {t: "60 o más", v: r => d(r).v3, h: r => d(r).v3 ? `<span style="color:#B42318">${ES.pesos(d(r).v3)}</span>` : "—", num: true},
-      {t: "Total vencido", v: r => deuVt(d(r)), h: r => `<b>${ES.pesos(deuVt(d(r)))}</b>`, num: true}
+      {t: "Menos de 30", v: r => d(r).v1, h: r => d(r).v1 ? pesosMsg(d(r).v1) : "—", num: true},
+      {t: "30 a 60", v: r => d(r).v2, h: r => d(r).v2 ? pesosMsg(d(r).v2) : "—", num: true},
+      {t: "60 o más", v: r => d(r).v3, h: r => d(r).v3 ? `<span style="color:#B42318">${pesosMsg(d(r).v3)}</span>` : "—", num: true},
+      {t: "Total vencido", v: r => deuVt(d(r)), h: r => `<b>${pesosMsg(deuVt(d(r)))}</b>`, num: true}
     ]),
     {t: "Último pago", v: r => d(r).up || "", h: r => fCortaD(d(r).up)},
     ...(av ? [] : [{t: "Avisado", v: r => (avisoDe(r) || {}).enviado || "", h: r => avisoCelda(r)}]),
@@ -425,9 +425,9 @@ function pintarDeuda() {
         return `<a href="#" data-dver="${esc(a.k)}"><b>${esc(a.t)}</b></a>${av ? "" : avisoChip(a)}${cbH}${otros.length ? `<br><small class="note" title="${esc(otros.join(", "))}" style="white-space:nowrap">👥 Paga también: ${esc(otros[0])}${otros.length > 1 ? ` y ${otros.length - 1} más` : ""}</small>` : ""}${a.tel ? `<br><small class="note" style="white-space:nowrap">📞 ${esc(a.tel)}</small>` : ""}${nt && nt.nota ? `<br><small class="note">📝 ${esc(nt.nota.length > 70 ? nt.nota.slice(0, 70) + "…" : nt.nota)}</small>` : ""}`; }},
       {t: "Pólizas", v: a => a.pols.length, h: a => `${a.pols.length}`, num: true},
       {t: "Atraso", v: a => atraso(a), h: a => `<span class="res ${ATR_C[atraso(a)]}">${ATR[atraso(a)]}</span>`},
-      ...(av ? [{t: "Vence pronto", v: a => a.av, h: a => `<b>${ES.pesos(a.av)}</b>`, num: true}] : [
-        ...(tr ? [{t: tit[tr].replace(" días", ""), v: a => a[tr], h: a => `<b${tr === "v3" ? ' style="color:#B42318"' : ""}>${ES.pesos(a[tr])}</b>`, num: true}] : []),
-        {t: "Total deuda", v: a => a.vt, h: a => tr ? ES.pesos(a.vt) : `<b>${ES.pesos(a.vt)}</b>`, num: true}]),
+      ...(av ? [{t: "Vence pronto", v: a => a.av, h: a => `<b>${pesosMsg(a.av)}</b>`, num: true}] : [
+        ...(tr ? [{t: tit[tr].replace(" días", ""), v: a => a[tr], h: a => `<b${tr === "v3" ? ' style="color:#B42318"' : ""}>${pesosMsg(a[tr])}</b>`, num: true}] : []),
+        {t: "Total deuda", v: a => a.vt, h: a => tr ? pesosMsg(a.vt) : `<b>${pesosMsg(a.vt)}</b>`, num: true}]),
       ...(av ? [] : [{t: "Último aviso", v: a => ultAviso(a) ? -diasDesde(ultAviso(a)) : -9999, h: a => ultAvisoCelda(ultAviso(a))}]),
       ...(varias ? [{t: "Productor", v: a => [...a.cods].map(c => infoCod(c).productor).join(", "), h: a => esc([...new Set([...a.cods].map(c => infoCod(c).productor))].join(", "))}] : []),
       {t: "", v: a => 0, h: a => `<button type="button" class="lnk" style="font-size:13px;white-space:nowrap" data-dver="${esc(a.k)}">Ver detalle</button> &nbsp; ${av ? "" : `<button type="button" class="lnk" style="font-size:13px;white-space:nowrap" data-davi="${esc(a.k)}" title="Si le avisaste por teléfono o por fuera del portal">✉️ Avisado</button> &nbsp; `}${(c => !c ? `<button type="button" class="lnk wa" data-dmsg="${esc(a.k)}">💬 Mensaje</button>`
