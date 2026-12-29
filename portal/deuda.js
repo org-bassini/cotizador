@@ -132,6 +132,9 @@ function nombreSaludo(nombres) {
   return k > 0 ? ES.titulo(w[k]) : (primerNombre(t) || t);
 }
 const bienAuto = r => /Automotor|Motos/i.test(r.datos.r) ? bienCorto(r) : ""; /* en la tabla: vehículo solo en autos y motos */
+/* en el mensaje, el importe exacto del reporte (con centavos si los tiene): $ 9.120,96 */
+const pesosMsg = n => { const v = Math.round((+n || 0) * 100) / 100;
+  return "$ " + new Intl.NumberFormat("es-AR", {minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2}).format(v); };
 function deuTexto(a, tramo, cob) {
   const av = tramo === "av", pols = a.pols.filter(r => deuMontoPol(r, tramo) >= DEUDA_MIN), tot = pols.reduce((s, r) => s + deuMontoPol(r, tramo), 0);
 
@@ -146,17 +149,17 @@ function deuTexto(a, tramo, cob) {
   /* si hay dos o más renglones iguales (varias de Comercio, de Hogar…), se agrega el número de póliza */
   const cuenta = {}; pols.forEach(r => { const k = que(r); cuenta[k] = (cuenta[k] || 0) + 1; });
   const ajeno = r => kA(r.datos.t) !== a.k; /* póliza a nombre de otra persona (la paga el responsable) */
-  const lin = pols.map(r => `• ${que(r)}${cuenta[que(r)] > 1 ? ` · Póliza ${r.datos.p}` : ""}${una ? "" : ` · ${r.compania}`}${ajeno(r) ? ` · a nombre de ${r.datos.t}` : ""}\n      ◦ ${av ? "A vencer" : "Saldo vencido"}: ${ES.pesos(deuMontoPol(r, tramo))}`);
+  const lin = pols.map(r => `• ${que(r)}${cuenta[que(r)] > 1 ? ` · Póliza ${r.datos.p}` : ""}${una ? "" : ` · ${r.compania}`}${ajeno(r) ? ` · a nombre de ${r.datos.t}` : ""}\n      ◦ ${av ? "A vencer" : "Saldo vencido"}: ${pesosMsg(deuMontoPol(r, tramo))}`);
   const deCia = una ? ` de ${cias[0]}` : "";
   /* empresas y sucesiones: el nombre completo, no "S.R.L." */
   const empresa = /\b(s\.?\s?r\.?\s?l|s\.?\s?a\.?\s?s?|s\.?\s?a\.?\s?c\.?\s?i|s\.?\s?h|sociedad|sucesores|sucesi[oó]n|cooperativa|asociaci[oó]n|club|municipalidad|fundaci[oó]n|hnos|hermanos|y cia|& cia)\b\.?/i.test(a.t);
   const propios = [...new Set(a.pols.filter(r => !ajeno(r)).map(r => r.datos.t))];
   if (cob) return `Hola ${cobNom(cob.cobrador)}, ${saludoAR()}! 👋\n\n` +
-    `Te paso ${av ? "lo que vence en los próximos días" : "lo pendiente"} de *${a.t}*${a.tel ? ` (📞 ${a.tel})` : ""}${deCia}:\n\n${lin.join("\n\n")}\n\n${varias ? `*Total: ${ES.pesos(tot)}*\n\n` : ""}Gracias!`;
+    `Te paso ${av ? "lo que vence en los próximos días" : "lo pendiente"} de *${a.t}*${a.tel ? ` (📞 ${a.tel})` : ""}${deCia}:\n\n${lin.join("\n\n")}\n\n${varias ? `*Total: ${pesosMsg(tot)}*\n\n` : ""}Gracias!`;
   return `Hola ${empresa ? a.t : nombreSaludo(propios.length ? propios : [a.t])}, ${saludoAR()}! 👋\n\n` +
     (av ? `Te recordamos que en los próximos días vence${varias ? "n las cuotas de tus seguros" : " la cuota de tu seguro"}${deCia}:`
         : `Te escribimos para avisarte que tenés ${varias ? "cuotas pendientes en tus seguros" : "una cuota pendiente en tu seguro"}${deCia}:`) +
-    `\n\n${lin.join("\n\n")}\n\n${varias ? `*Total: ${ES.pesos(tot)}*\n\n` : ""}` +
+    `\n\n${lin.join("\n\n")}\n\n${varias ? `*Total: ${pesosMsg(tot)}*\n\n` : ""}` +
     (av ? "Así mantenés tu cobertura al día 🙌" : "Si ya lo abonaste, no tengas en cuenta este mensaje 🙌") + "\n\nCualquier consulta, estamos a disposición.";
 }
 const telWa = t => { let n = String(t || "").replace(/\D/g, "").replace(/^0+/, ""); if (n.length < 10) return ""; if (!n.startsWith("54")) n = "549" + n; return n; };
