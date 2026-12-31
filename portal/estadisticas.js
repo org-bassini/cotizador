@@ -1183,6 +1183,20 @@ async function pintarTab() {
     : `<div class="dif ${a >= b ? "up" : "down"}">${a >= b ? "▲" : "▼"} ${Math.abs((a / b - 1) * 100).toFixed(1).replace(".", ",")}% vs ${txt} <small>(${ES.mesCorto(mes)})</small></div>`;
   const nAseg = d => new Set(d.filter(r => r.tipo === "cartera" && pasa(r)).map(r => kA(r.datos.t))).size;
   const prodTxt = cod => `${infoCod(cod).productor} · ${cod.replace(":", " ")}`;
+  /* cuadro por localidad (la del productor en el padrón): total del mes, % y variación contra el mes y el año anterior */
+  const locCard = (tipo, campo, pM, pA, pI, fmt, tit) => {
+    const sum = m => { const o = {}; if (!m) return o; for (const r of R) if (r.tipo === tipo && r.periodo === m) { const l = infoCod(r.codigo_productor).localidad || "Sin localidad"; o[l] = (o[l] || 0) + (r[campo] || 0); } return o; };
+    const prods = {}; for (const r of R) if (r.tipo === tipo && r.periodo === pM) { const l = infoCod(r.codigo_productor).localidad || "Sin localidad"; (prods[l] || (prods[l] = new Set())).add(r.codigo_productor); }
+    const A = sum(pM), B = sum(pA), C = sum(pI), T = Object.values(A).reduce((x, y) => x + y, 0);
+    const L = Object.entries(A).sort((a, b) => b[1] - a[1]);
+    const va = (v, o) => { if (!o) return `<td class="num" style="color:var(--gris)">—</td>`; const d = (v - o) / o * 100; return `<td class="num ${d >= 0 ? "up" : "down"}">${d >= 0 ? "▲" : "▼"} ${Math.abs(d).toFixed(1).replace(".", ",")}%</td>`; };
+    if (!L.length) return "";
+    const tB = Object.values(B).reduce((x, y) => x + y, 0), tC = Object.values(C).reduce((x, y) => x + y, 0);
+    return `<div class="card mt"><div class="ph"><h3>${tit} por localidad</h3><span class="note">${ES.mesCorto(pM)} · según la localidad del productor en el padrón</span></div>
+      <div class="tbl-wrap"><table class="piv"><tr><th class="rk">#</th><th>Localidad</th><th class="num">Productores</th><th class="num">${tipo === "cartera" ? "Pólizas" : "Cobrado"}</th><th class="num">%</th><th class="num">vs ${pA ? ES.mesCorto(pA) : "mes ant."}</th><th class="num">vs ${pI ? ES.mesCorto(pI) : "año ant."}</th></tr>
+      ${L.map(([l, v], i) => `<tr><td class="rk">${i + 1}°</td><td>${esc(l)}</td><td class="num">${prods[l].size}</td><td class="num"><b>${fmt(v)}</b><div class="locbar"><i style="width:${(v / L[0][1] * 100).toFixed(1)}%"></i></div></td><td class="num">${pct(v, T)}</td>${va(v, B[l])}${va(v, C[l])}</tr>`).join("")}
+      <tr class="tot"><td></td><td>TOTAL</td><td class="num">${Object.values(prods).reduce((x, y) => x + y.size, 0)}</td><td class="num">${fmt(T)}</td><td class="num">100%</td>${va(T, tB)}${va(T, tC)}</tr></table></div></div>`;
+  };
 
   if (EST.tab === "car") {
     const pol = car.length, aseg = new Set(car.map(r => kA(r.datos.t))).size;
@@ -1207,6 +1221,7 @@ async function pintarTab() {
       ${orgsL.map(([o, g], i) => `<tr class="grp${abrir ? " open" : ""}" data-g="${i}"><td class="rk">${i + 1}°</td><td><span class="flecha">▸</span> ${esc(o)}</td>${mesesR.map(m => cel(g.t, m)).join("")}</tr>
         ${Object.entries(g.p).sort((a, b) => (b[1][per] || 0) - (a[1][per] || 0)).map(([cod, pp], j) => `<tr class="sub" data-p="${i}"${abrir ? "" : " hidden"}><td class="rk sub">${j + 1}°</td><td>${esc(prodTxt(cod))}</td>${mesesR.map(m => cel(pp, m)).join("")}</tr>`).join("")}`).join("")}
       <tr class="tot"><td></td><td>TOTAL</td>${mesesR.map(m => `<td class="num">${ES.n(orgsL.reduce((s, [, g]) => s + (g.t[m] || 0), 0))}</td>`).join("")}</tr></table></div></div>
+    ${locCard("cartera", "filas", per, ant, ia, ES.n, "Pólizas vigentes")}
     <div class="grid g-rama mt">
       <div class="card"><div class="ph"><h3>Pólizas por rama</h3><span class="note">${ES.mesCorto(per)}</span></div>
         <div class="dt">${donut(rl, null, 12)}<div class="tbl-wrap"><table><tr><th>Rama</th><th class="num">Pólizas</th><th class="num">%</th></tr>
@@ -1255,6 +1270,7 @@ async function pintarTab() {
       ${orgsC.map(([o, g], i) => `<tr class="grp${orgsC.length === 1 ? " open" : ""}" data-g="${i}"><td class="rk">${i + 1}°</td><td><span class="flecha">▸</span> ${esc(o)}</td>${mCR.map(m => celC(g.t, m)).join("")}</tr>
         ${Object.entries(g.p).sort((a, b) => (b[1][per] || 0) - (a[1][per] || 0)).map(([cod, pp], j) => `<tr class="sub" data-p="${i}"${orgsC.length === 1 ? "" : " hidden"}><td class="rk sub">${j + 1}°</td><td>${esc(prodTxt(cod))}</td>${mCR.map(m => celC(pp, m)).join("")}</tr>`).join("")}`).join("")}
       <tr class="tot"><td></td><td>TOTAL</td>${mCR.map(m => `<td class="num">${ES.pesos(orgsC.reduce((s, [, g]) => s + (g.t[m] || 0), 0))}</td>`).join("")}</tr></table></div></div>
+    ${locCard("cobranza", "cobrado", per, antC, iaC, ES.pesos, "Cobranza")}
     <div class="grid g-rama mt">
     <div class="card"><div class="ph"><h3>Cobranza por rama</h3><span class="note">${ES.mesCorto(per)}</span></div>
       <div class="dt">${donut(rl, null, 12)}<div class="tbl-wrap"><table><tr><th>Rama</th><th class="num">Pólizas</th><th class="num">Cobrado</th><th class="num">%</th><th class="num">Promedio</th></tr>
