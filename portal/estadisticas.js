@@ -1190,7 +1190,7 @@ async function pintarTab() {
     const A = sum(pM), B = sum(pA), C = sum(pI), T = Object.values(A).reduce((x, y) => x + y, 0);
     const L = Object.entries(A).sort((a, b) => b[1] - a[1]);
     const va = (v, o) => { if (!o) return `<td class="num" style="color:var(--gris)">—</td>`; const d = (v - o) / o * 100; return `<td class="num ${d >= 0 ? "up" : "down"}">${d >= 0 ? "▲" : "▼"} ${Math.abs(d).toFixed(1).replace(".", ",")}%</td>`; };
-    if (!L.length) return "";
+    if (!L.length || !esAdmin()) return ""; /* solo para la oficina: un PAS tiene una sola localidad */
     const tB = Object.values(B).reduce((x, y) => x + y, 0), tC = Object.values(C).reduce((x, y) => x + y, 0);
     return `<div class="card mt"><div class="ph"><h3>${tit} por localidad</h3><span class="note">${ES.mesCorto(pM)} · según la localidad del productor en el padrón</span></div>
       <div class="tbl-wrap"><table class="piv"><tr><th class="rk">#</th><th>Localidad</th><th class="num">Productores</th><th class="num">${tipo === "cartera" ? "Pólizas" : "Cobrado"}</th><th class="num">%</th><th class="num">vs ${pA ? ES.mesCorto(pA) : "mes ant."}</th><th class="num">vs ${pI ? ES.mesCorto(pI) : "año ant."}</th></tr>
