@@ -1195,7 +1195,7 @@ async function pintarTab() {
       const o = infoCod(r.codigo_productor).organizador, g = piv[o] || (piv[o] = {t: {}, p: {}}), pp = g.p[r.codigo_productor] || (g.p[r.codigo_productor] = {});
       g.t[r.periodo] = (g.t[r.periodo] || 0) + r.filas; pp[r.periodo] = (pp[r.periodo] || 0) + r.filas; }
     const orgsL = Object.entries(piv).sort((a, b) => (b[1].t[per] || 0) - (a[1].t[per] || 0));
-    const abrir = orgsL.length === 1;
+    const abrir = orgsL.length === 1, mesesR = [...meses].reverse(); /* el último mes primero, al lado del productor */
     const cel = (o, m) => `<td class="num">${o[m] ? ES.n(o[m]) : "—"}</td>`;
     c.innerHTML = `<div class="kpis k2">
       <div class="card kpi"><div class="lbl">Pólizas vigentes</div><div class="val">${ES.n(pol)}</div>${dif(pol, ant && tot(ant, "cartera", "filas"), ant, "mes anterior")}${dif(pol, ia && tot(ia, "cartera", "filas"), ia, "año anterior")}</div>
@@ -1203,10 +1203,10 @@ async function pintarTab() {
     </div>
     <div class="card mt"><div class="ph"><h3>Evolución de pólizas vigentes</h3><span class="note">refleja los filtros de arriba</span></div>${lineChart(lbl, [{n: "Pólizas", v: serie("cartera", "filas"), c: "var(--bordo)", area: true}], v => ES.n(v), 1000, false)}</div>
     <div class="card mt"><div class="ph"><h3>Evolución de la cartera por productor</h3><span class="note">${orgsL.length > 1 ? "tocá un organizador para ver sus productores" : "pólizas vigentes por mes"}</span><button class="btn ghost" id="csvPiv">⬇ Exportar CSV</button></div>
-      <div class="tbl-wrap"><table class="piv"><tr><th>Organizador / productor</th>${meses.map(m => `<th class="num">${ES.mesCorto(m)}</th>`).join("")}</tr>
-      ${orgsL.map(([o, g], i) => `<tr class="grp${abrir ? " open" : ""}" data-g="${i}"><td><span class="flecha">▸</span> ${esc(o)}</td>${meses.map(m => cel(g.t, m)).join("")}</tr>
-        ${Object.entries(g.p).sort((a, b) => (b[1][per] || 0) - (a[1][per] || 0)).map(([cod, pp]) => `<tr class="sub" data-p="${i}"${abrir ? "" : " hidden"}><td>${esc(prodTxt(cod))}</td>${meses.map(m => cel(pp, m)).join("")}</tr>`).join("")}`).join("")}
-      <tr class="tot"><td>TOTAL</td>${meses.map(m => `<td class="num">${ES.n(orgsL.reduce((s, [, g]) => s + (g.t[m] || 0), 0))}</td>`).join("")}</tr></table></div></div>
+      <div class="tbl-wrap"><table class="piv"><tr><th class="rk">#</th><th>Organizador / productor</th>${mesesR.map(m => `<th class="num">${ES.mesCorto(m)}</th>`).join("")}</tr>
+      ${orgsL.map(([o, g], i) => `<tr class="grp${abrir ? " open" : ""}" data-g="${i}"><td class="rk">${i + 1}°</td><td><span class="flecha">▸</span> ${esc(o)}</td>${mesesR.map(m => cel(g.t, m)).join("")}</tr>
+        ${Object.entries(g.p).sort((a, b) => (b[1][per] || 0) - (a[1][per] || 0)).map(([cod, pp], j) => `<tr class="sub" data-p="${i}"${abrir ? "" : " hidden"}><td class="rk sub">${j + 1}°</td><td>${esc(prodTxt(cod))}</td>${mesesR.map(m => cel(pp, m)).join("")}</tr>`).join("")}`).join("")}
+      <tr class="tot"><td></td><td>TOTAL</td>${mesesR.map(m => `<td class="num">${ES.n(orgsL.reduce((s, [, g]) => s + (g.t[m] || 0), 0))}</td>`).join("")}</tr></table></div></div>
     <div class="grid g-rama mt">
       <div class="card"><div class="ph"><h3>Pólizas por rama</h3><span class="note">${ES.mesCorto(per)}</span></div>
         <div class="dt">${donut(rl, null, 12)}<div class="tbl-wrap"><table><tr><th>Rama</th><th class="num">Pólizas</th><th class="num">%</th></tr>
@@ -1219,8 +1219,8 @@ async function pintarTab() {
         <h3 style="margin:22px 0 4px;font-size:15px">Evolución por compañía</h3>${lineChart(lbl, cl.map((x, i) => ({n: x.n, v: serie("cartera", "filas", r => r.compania === x.n), c: colCia(x.n, i)})), v => ES.n(v), 440)}</div>
     </div>`;
     c.querySelectorAll("tr.grp").forEach(tr => tr.onclick = () => { const ab = tr.classList.toggle("open"); c.querySelectorAll(`tr.sub[data-p="${tr.dataset.g}"]`).forEach(x => x.hidden = !ab); });
-    $("#csvPiv").onclick = () => csv("cartera_por_productor.csv", [["Organizador", "Productor", "Código", ...meses.map(ES.mesCorto)],
-      ...orgsL.flatMap(([o, g]) => Object.entries(g.p).map(([cod, pp]) => [o, infoCod(cod).productor, cod, ...meses.map(m => pp[m] || 0)]))]);
+    $("#csvPiv").onclick = () => csv("cartera_por_productor.csv", [["Organizador", "Productor", "Código", ...mesesR.map(ES.mesCorto)],
+      ...orgsL.flatMap(([o, g]) => Object.entries(g.p).map(([cod, pp]) => [o, infoCod(cod).productor, cod, ...mesesR.map(m => pp[m] || 0)]))]);
   }
 
   if (EST.tab === "cob") {
@@ -1237,6 +1237,7 @@ async function pintarTab() {
       const o = infoCod(r.codigo_productor).organizador, g = pivC[o] || (pivC[o] = {t: {}, p: {}}), pp = g.p[r.codigo_productor] || (g.p[r.codigo_productor] = {});
       g.t[r.periodo] = (g.t[r.periodo] || 0) + r.cobrado; pp[r.periodo] = (pp[r.periodo] || 0) + r.cobrado; }
     const orgsC = Object.entries(pivC).sort((a, b) => (b[1].t[per] || 0) - (a[1].t[per] || 0));
+    const mCR = [...mC].reverse(); /* el último mes primero */
     const celC = (o, m) => `<td class="num">${o[m] ? ES.pesos(o[m]) : "—"}</td>`;
     const cm = {}; for (const r of cob) { const x = cm[r.compania] || (cm[r.compania] = {v: 0, p: new Set()}); x.v += r.datos.c || 0; x.p.add(r.datos.p); }
     const cc = Object.entries(cm).map(([n, x]) => ({n, v: x.v, p: x.p.size, c: COL_CIA[n]})).sort((a, b) => b.v - a.v);
@@ -1250,10 +1251,10 @@ async function pintarTab() {
     <div class="card mt"><div class="ph"><h3>Evolución de la cobranza</h3><span class="note">premio efectivamente cobrado por mes</span></div>
       ${mC.length < 2 ? `<p class="note">Hace falta más de un mes de cobranza publicado para ver la evolución.</p>` : lineChart(mC.map(ES.mesCorto), ambas ? [{n: "Total", v: sSM.map((v, i) => v + sEN[i]), c: colTotal(), area: true}, {n: "Segurometal", v: sSM, c: COL_CIA.Segurometal}, {n: "El Norte", v: sEN, c: COL_CIA["El Norte"]}] : [{n: "Cobrado", v: sSM.map((v, i) => v + sEN[i]), c: EST.f.cia.size === 1 ? COL_CIA[[...EST.f.cia][0]] || colTotal() : colTotal(), area: true}], fmtMill, 1000)}</div>
     <div class="card mt"><div class="ph"><h3>Evolución de la cobranza por productor</h3><span class="note">${orgsC.length > 1 ? "tocá un organizador para ver sus productores" : "cobranza por mes"}</span><button class="btn ghost" id="csvPivC">⬇ Exportar CSV</button></div>
-      <div class="tbl-wrap"><table class="piv"><tr><th>Organizador / productor</th>${mC.map(m => `<th class="num">${ES.mesCorto(m)}</th>`).join("")}</tr>
-      ${orgsC.map(([o, g], i) => `<tr class="grp${orgsC.length === 1 ? " open" : ""}" data-g="${i}"><td><span class="flecha">▸</span> ${esc(o)}</td>${mC.map(m => celC(g.t, m)).join("")}</tr>
-        ${Object.entries(g.p).sort((a, b) => (b[1][per] || 0) - (a[1][per] || 0)).map(([cod, pp]) => `<tr class="sub" data-p="${i}"${orgsC.length === 1 ? "" : " hidden"}><td>${esc(prodTxt(cod))}</td>${mC.map(m => celC(pp, m)).join("")}</tr>`).join("")}`).join("")}
-      <tr class="tot"><td>TOTAL</td>${mC.map(m => `<td class="num">${ES.pesos(orgsC.reduce((s, [, g]) => s + (g.t[m] || 0), 0))}</td>`).join("")}</tr></table></div></div>
+      <div class="tbl-wrap"><table class="piv"><tr><th class="rk">#</th><th>Organizador / productor</th>${mCR.map(m => `<th class="num">${ES.mesCorto(m)}</th>`).join("")}</tr>
+      ${orgsC.map(([o, g], i) => `<tr class="grp${orgsC.length === 1 ? " open" : ""}" data-g="${i}"><td class="rk">${i + 1}°</td><td><span class="flecha">▸</span> ${esc(o)}</td>${mCR.map(m => celC(g.t, m)).join("")}</tr>
+        ${Object.entries(g.p).sort((a, b) => (b[1][per] || 0) - (a[1][per] || 0)).map(([cod, pp], j) => `<tr class="sub" data-p="${i}"${orgsC.length === 1 ? "" : " hidden"}><td class="rk sub">${j + 1}°</td><td>${esc(prodTxt(cod))}</td>${mCR.map(m => celC(pp, m)).join("")}</tr>`).join("")}`).join("")}
+      <tr class="tot"><td></td><td>TOTAL</td>${mCR.map(m => `<td class="num">${ES.pesos(orgsC.reduce((s, [, g]) => s + (g.t[m] || 0), 0))}</td>`).join("")}</tr></table></div></div>
     <div class="grid g-rama mt">
     <div class="card"><div class="ph"><h3>Cobranza por rama</h3><span class="note">${ES.mesCorto(per)}</span></div>
       <div class="dt">${donut(rl, null, 12)}<div class="tbl-wrap"><table><tr><th>Rama</th><th class="num">Pólizas</th><th class="num">Cobrado</th><th class="num">%</th><th class="num">Promedio</th></tr>
@@ -1270,8 +1271,8 @@ async function pintarTab() {
         ${top.map((x, i) => `<tr><td>${i + 1}</td><td><b>${esc(x.t)}</b></td><td>${esc([...x.r].join(", "))}</td>${esAdmin() ? `<td>${esc([...x.cod].map(k => infoCod(k).productor).join(", "))}</td>` : ""}<td class="num">${x.p.size}</td><td class="num">${ES.pesos(x.v)}</td><td class="num">${pct(x.v, total)}</td></tr>`).join("") || `<tr><td colspan="7" class="note">Sin cobranza en el mes.</td></tr>`}</table></div></div>
     <div class="card mt nota-cob"><b>Cómo se calcula.</b> Segurometal: suma de los recibos cobrados en el mes (cobranza por convenio). El Norte: columna “Premio” de las liquidaciones de comisiones, que la compañía liquida solo sobre lo efectivamente cobrado.</div>`;
     c.querySelectorAll("tr.grp").forEach(tr => tr.onclick = () => { const ab = tr.classList.toggle("open"); c.querySelectorAll(`tr.sub[data-p="${tr.dataset.g}"]`).forEach(x => x.hidden = !ab); });
-    $("#csvPivC").onclick = () => csv("cobranza_por_productor.csv", [["Organizador", "Productor", "Código", ...mC.map(ES.mesCorto)],
-      ...orgsC.flatMap(([o, g]) => Object.entries(g.p).map(([cod, pp]) => [o, infoCod(cod).productor, cod, ...mC.map(m => (pp[m] || 0).toFixed(2).replace(".", ","))]))]);
+    $("#csvPivC").onclick = () => csv("cobranza_por_productor.csv", [["Organizador", "Productor", "Código", ...mCR.map(ES.mesCorto)],
+      ...orgsC.flatMap(([o, g]) => Object.entries(g.p).map(([cod, pp]) => [o, infoCod(cod).productor, cod, ...mCR.map(m => (pp[m] || 0).toFixed(2).replace(".", ","))]))]);
   }
 
   if (EST.tab === "det") {
